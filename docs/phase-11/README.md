@@ -11,12 +11,12 @@ Phase 11 delivers comprehensive security hardening, real cryptographic authentic
 ```
 docs/phase-11/
 ├── README.md                               # This document: Executive summary & navigation
-├── security_audit_and_threat_model.md       # STRIDE threat model & cryptographic auth design
-├── vulnerability_findings_register.md       # Discovered vulnerabilities, PoCs & remediation
+├── security_audit_and_threat_model.md       # STRIDE threat model, crypto auth & security controls
+├── vulnerability_findings_register.md       # Discovered vulnerabilities, PoCs, remediations & risks
 ├── test_strategy_and_e2e_report.md          # 180-test regression, security & E2E verification
-├── research_evaluation_methodology.md       # Dataset annotations, CER/WER/F1 formulas
-├── evaluation_benchmarks_and_metrics.md     # Empirical evaluation across English, Tamil & Hindi
-└── limitations_and_residual_risks.md        # Handwritten constraints, statutory boundaries
+├── research_evaluation_methodology.md       # Dataset annotations, CER/WER/F1 formulas, timing protocol
+├── evaluation_benchmarks_and_metrics.md     # Empirical evaluation & reconciled latency analysis
+└── limitations_and_residual_risks.md        # Handwritten constraints, statutory boundaries & risks
 ```
 
 ---
@@ -32,6 +32,7 @@ docs/phase-11/
   - `AUDITOR`: Read-only audit access and master integrity verification; forbidden from document upload (HTTP 403), review modifications (HTTP 403), and tag manipulation (HTTP 403).
 - **Identity Spoofing Defense**: Eliminated `uploaded_by_user_id` parameter forging; uploader identity is strictly bound to the authenticated JWT actor.
 - **Path Traversal & Storage Escapes**: Verified filename sanitization (`sanitize_filename`) and storage boundary confinement (`resolve_file_path`) preventing directory traversal attacks.
+- **Supplementary Security Controls Verified**: Inspected login rate limiting, secret configuration, token expiry, refresh/revocation, live role updates, and account deactivation efficacy.
 
 ### B. Comprehensive Quality Gates & Test Suites
 - **Backend Test Suite**: **180 passed in 67.85s (100% pass rate)** across 22 test modules.
@@ -43,8 +44,14 @@ docs/phase-11/
 - **Code Quality**: Zero errors across `ruff check app tests`.
 - **Database Migrations**: Verified at Alembic head (`e7b3910c5a21`).
 
-### C. Research Evaluation Framework
-- **Reproducible Corpus**: 5 synthetic/public-domain benchmark land records representing English statutory gazettes, Tamil Nadu Patta Passbooks, Uttar Pradesh Khatauni/RORs, degraded historical scans, and field notes.
+### C. Research Evaluation Framework & Reconciled Metrics
+- **Reproducible Corpus**: 5 synthetic benchmark land records representing English statutory gazettes, Tamil Nadu Patta Passbooks, Uttar Pradesh Khatauni/RORs, degraded historical scans, and field notes.
+- **Throughput & Latency Reconciliation**:
+  - Total benchmark suite duration: **6.04 seconds**.
+  - Wall-clock throughput: **0.83 pages / second**.
+  - Mean single-page pipeline latency: **1,138.48 ms (~1.14 s)** (Decomposition: 214.88 ms / 18.9%, OpenCV Enhancement: 827.84 ms / 72.7%, OCR: 48.33 ms / 4.2%, Extraction/Overhead: 47.43 ms / 4.2%).
+  - Algorithmic pipeline throughput: **0.878 pages / second**.
+  - Resolved preliminary 98 ms discrepancy by accounting for decomposition and OpenCV processing stages.
 - **Empirical Metric Engine**: Standards-compliant Levenshtein distance calculating Character Error Rate (CER), Word Error Rate (WER), and field extraction Precision, Recall, and F1-score.
-- **Comparative Analysis**: Evaluated Raw OCR vs. OpenCV Enhanced OCR, documenting where adaptive preprocessing improves clarity vs. introduces binarization noise.
-- **Realistic Limitations**: Quantified elevated CER on unconstrained Indic handwriting, justifying the Phase 0 statutory mandate for mandatory human review.
+- **Engine Provenance**: Explicitly distinguished synthetic testing under `SimulatedOCREngine` from native Tesseract multi-lingual execution, marking absent host Indic traineddata packages honestly as `NOT EVALUATED`.
+- **Realistic Limitations**: Quantified elevated CER (1.1256) on unconstrained Indic handwriting, justifying the Phase 0 statutory mandate for mandatory human review.
