@@ -18,6 +18,7 @@ from fastapi import Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.session import get_db_session
+from app.extraction.service import FieldExtractionService
 from app.models.user import User
 from app.ocr.service import OCRService
 from app.repositories.user_repo import UserRepository
@@ -96,3 +97,10 @@ async def get_ocr_service(
 ) -> OCRService:
     """Provide initialized OCR text extraction service."""
     return OCRService(db=db, storage_service=storage)
+
+
+async def get_field_extraction_service(
+    db: AsyncSession = Depends(get_db_session),
+) -> FieldExtractionService:
+    """Provide initialized structured field extraction service."""
+    return FieldExtractionService(db=db)

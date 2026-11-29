@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
     get_current_user,
+    get_field_extraction_service,
     get_ocr_service,
     get_processing_service,
     get_storage_service,
@@ -53,6 +54,7 @@ from app.repositories.document_repo import (
     DocumentRepository,
     ProcessingJobRepository,
 )
+from app.extraction.service import FieldExtractionService
 from app.ocr.service import OCRService
 from app.processing.enhancer import EnhancementConfig
 from app.schemas.document import (
@@ -61,6 +63,12 @@ from app.schemas.document import (
     DocumentFileSummary,
     DocumentListResponse,
     IntegrityVerificationResponse,
+)
+from app.schemas.field import (
+    DocumentFieldsResponse,
+    ExtractedFieldResponse,
+    ExtractFieldsRequest,
+    FieldExtractionSummaryResponse,
 )
 from app.schemas.ocr import (
     DocumentOCRSummaryResponse,
@@ -932,6 +940,108 @@ async def get_page_ocr_result(
 ) -> OCRResultResponse:
     """Fetch stored OCR extraction output for a single page."""
     return await ocr_service.get_page_ocr_result(
+        document_id=document_id,
+        page_number=page_number,
+    )
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/documents/{document_id}/extract-fields — Document Field Extraction
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/{document_id}/extract-fields",
+    response_model=FieldExtractionSummaryResponse,
+    summary="Extract structured fields for entire document",
+    description="Extract domain land record entities (survey, subdivision, taluk, village, owner, extent, dates) across all pages.",
+)
+async def extract_document_fields(
+    document_id: uuid.UUID,
+    body: ExtractFieldsRequest = ExtractFieldsRequest(),
+    field_service: FieldExtractionService = Depends(get_field_extraction_service),
+    current_user: User = Depends(get_current_user),
+) -> FieldExtractionSummaryResponse:
+    """Trigger document-wide structured information extraction."""
+    return await field_service.extract_document_fields(
+        document_id=document_id,
+        request=body,
+        operator_user_id=current_user.id,
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/documents/{document_id}/fields — Document Structured Fields
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{document_id}/fields",
+    response_model=DocumentFieldsResponse,
+    summary="Get all extracted fields for a document",
+    description="Retrieve structured key-value extractions, coordinates, confidence scores, and verification flags (Phase 0 Sec 4.1).",
+)
+async def get_document_fields(
+    document_id: uuid.UUID,
+    field_key: Optional[str] = Query(None, description="Filter by specific field key"),
+    min_confidence: Optional[float] = Query(
+        None, description="Filter by minimum confidence threshold"
+    ),
+    field_service: FieldExtractionService = Depends(get_field_extraction_service),
+) -> DocumentFieldsResponse:
+    """Fetch structured extracted fields for a document."""
+    return await field_service.get_document_fields(
+        document_id=document_id,
+        field_key=field_key,
+        min_confidence=min_confidence,
+    )
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/documents/{document_id}/pages/{page_number}/extract-fields
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/{document_id}/pages/{page_number}/extract-fields",
+    response_model=List[ExtractedFieldResponse],
+    summary="Extract structured fields for single page",
+    description="Extract domain land record entities from a specific page's OCR tokens.",
+)
+async def extract_page_fields(
+    document_id: uuid.UUID,
+    page_number: int,
+    body: ExtractFieldsRequest = ExtractFieldsRequest(),
+    field_service: FieldExtractionService = Depends(get_field_extraction_service),
+    current_user: User = Depends(get_current_user),
+) -> List[ExtractedFieldResponse]:
+    """Trigger page-level structured information extraction."""
+    return await field_service.extract_page_fields(
+        document_id=document_id,
+        page_number=page_number,
+        request=body,
+        operator_user_id=current_user.id,
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/documents/{document_id}/pages/{page_number}/fields
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{document_id}/pages/{page_number}/fields",
+    response_model=List[ExtractedFieldResponse],
+    summary="Get extracted fields for single page",
+    description="Retrieve all extracted fields for a specific document page.",
+)
+async def get_page_fields(
+    document_id: uuid.UUID,
+    page_number: int,
+    field_service: FieldExtractionService = Depends(get_field_extraction_service),
+) -> List[ExtractedFieldResponse]:
+    """Fetch extracted fields for a single page."""
+    return await field_service.get_page_fields(
         document_id=document_id,
         page_number=page_number,
     )

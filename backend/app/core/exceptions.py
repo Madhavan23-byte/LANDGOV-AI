@@ -206,6 +206,9 @@ class FileProcessingError(LandGovError):
         )
 
 
+ProcessingError = FileProcessingError
+
+
 class OCREngineError(LandGovError):
     """Raised when OCR extraction, bounding box computation, or engine execution fails."""
 

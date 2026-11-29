@@ -51,6 +51,30 @@ class ExtractedFieldRepository(BaseRepository[ExtractedField]):
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
+    async def get_by_page(self, page_id: uuid.UUID) -> List[ExtractedField]:
+        """Fetch all extracted fields for a specific page."""
+        stmt = (
+            select(ExtractedField)
+            .where(ExtractedField.page_id == page_id)
+            .order_by(ExtractedField.extracted_at.asc())
+        )
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def delete_by_page(self, page_id: uuid.UUID) -> None:
+        """Delete existing extracted fields for a page to support clean re-extraction."""
+        existing = await self.get_by_page(page_id)
+        for field in existing:
+            await self.session.delete(field)
+        await self.session.flush()
+
+    async def delete_by_document(self, document_id: uuid.UUID) -> None:
+        """Delete all existing extracted fields for a document."""
+        existing = await self.get_by_document(document_id)
+        for field in existing:
+            await self.session.delete(field)
+        await self.session.flush()
+
 
 class VerifiedFieldRepository(BaseRepository[VerifiedField]):
     """Data access repository for human-verified fields."""
