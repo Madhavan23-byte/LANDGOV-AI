@@ -46,9 +46,7 @@ def setup_logging(log_level: str = "INFO", app_name: str = "LandGov AI") -> None
         logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
         logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
 
-    logging.getLogger(app_name).info(
-        "Logging configured: level=%s", log_level.upper()
-    )
+    logging.getLogger(app_name).info("Logging configured: level=%s", log_level.upper())
 
 
 def get_logger(name: Optional[str] = None) -> logging.Logger:

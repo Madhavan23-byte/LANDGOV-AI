@@ -16,7 +16,7 @@ References:
 import math
 import uuid
 from datetime import datetime, timezone
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import (
     APIRouter,
@@ -31,7 +31,11 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_storage_service
+from app.api.deps import (
+    get_current_user,
+    get_processing_service,
+    get_storage_service,
+)
 from app.core.exceptions import (
     DuplicateDocumentError,
     EntityNotFoundError,
@@ -42,7 +46,12 @@ from app.database.session import get_db_session
 from app.models.document import Document, DocumentFile
 from app.models.user import User
 from app.repositories.audit_repo import AuditLogRepository
-from app.repositories.document_repo import DocumentFileRepository, DocumentRepository
+from app.repositories.document_repo import (
+    DocumentFileRepository,
+    DocumentPageRepository,
+    DocumentRepository,
+    ProcessingJobRepository,
+)
 from app.schemas.document import (
     DocumentCreateResponse,
     DocumentDetailResponse,
@@ -50,6 +59,13 @@ from app.schemas.document import (
     DocumentListResponse,
     IntegrityVerificationResponse,
 )
+from app.schemas.processing import (
+    DecomposeRequest,
+    DocumentPagesResponse,
+    PageDetailResponse,
+    ProcessingJobResponse,
+)
+from app.services.processing_service import ProcessingService
 from app.services.storage_service import StorageService
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
@@ -443,3 +459,208 @@ async def verify_document_integrity(
         verification_status=verification_status,
         verified_at=datetime.now(timezone.utc),
     )
+
+
+def _build_page_image_url(
+    request: Request, document_id: uuid.UUID, page_number: int
+) -> str:
+    """Build canonical API download URL to stream page PNG image."""
+    return f"{request.base_url}api/v1/documents/{document_id}/pages/{page_number}/image"
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/documents/{document_id}/decompose — Decompose Pages & Run IQA
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/{document_id}/decompose",
+    response_model=ProcessingJobResponse,
+    summary="Decompose document pages and compute Image Quality Assessment",
+    description=(
+        "Losslessly decompose a multi-page PDF or image into discrete 300 DPI page rasters, "
+        "compute optical IQA metrics (blur, skew, brightness, contrast), and track execution."
+    ),
+)
+async def decompose_document(
+    document_id: uuid.UUID,
+    body: DecomposeRequest = DecomposeRequest(),
+    service: ProcessingService = Depends(get_processing_service),
+) -> ProcessingJobResponse:
+    """Trigger lossless page decomposition and IQA pipeline."""
+    job = await service.decompose_document(document_id=document_id, dpi=body.dpi)
+    return ProcessingJobResponse(
+        job_id=job.id,
+        document_id=job.document_id,
+        job_type=job.job_type,
+        status=job.status,
+        progress_percent=job.progress_percent,
+        error_message=job.error_message,
+        execution_metadata=job.execution_metadata,
+        started_at=job.started_at,
+        completed_at=job.completed_at,
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/documents/{document_id}/pages — List Decomposed Pages
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{document_id}/pages",
+    response_model=DocumentPagesResponse,
+    summary="List decomposed pages and quality assessment metrics",
+    description="Retrieve all decomposed pages for a document with pixel dimensions, DPI, blur score, skew, and quality flags.",
+)
+async def list_document_pages(
+    request: Request,
+    document_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db_session),
+) -> DocumentPagesResponse:
+    """List decomposed pages and IQA metrics for a document."""
+    doc_repo = DocumentRepository(db)
+    page_repo = DocumentPageRepository(db)
+
+    doc = await doc_repo.get_by_id(document_id)
+    if doc is None:
+        raise EntityNotFoundError(entity="Document", entity_id=str(document_id))
+
+    pages = await page_repo.get_pages_for_document(document_id)
+    items = [
+        PageDetailResponse(
+            id=p.id,
+            document_id=p.document_id,
+            page_number=p.page_number,
+            width_pixels=p.width_pixels,
+            height_pixels=p.height_pixels,
+            dpi=p.dpi,
+            blur_score=p.blur_score,
+            skew_angle=p.skew_angle,
+            quality_flag=p.quality_flag,
+            image_url=_build_page_image_url(request, document_id, p.page_number),
+            created_at=p.created_at,
+        )
+        for p in pages
+    ]
+
+    return DocumentPagesResponse(
+        document_id=document_id,
+        total_pages=len(items),
+        pages=items,
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/documents/{document_id}/pages/{page_number} — Single Page Detail
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{document_id}/pages/{page_number}",
+    response_model=PageDetailResponse,
+    summary="Get single page details and quality metrics",
+    description="Fetch optical dimensions, DPI, and IQA metrics for a single 1-indexed page.",
+)
+async def get_document_page(
+    request: Request,
+    document_id: uuid.UUID,
+    page_number: int,
+    db: AsyncSession = Depends(get_db_session),
+) -> PageDetailResponse:
+    """Fetch optical dimensions and IQA metrics for a single page."""
+    page_repo = DocumentPageRepository(db)
+    page = await page_repo.get_by_doc_and_number(document_id, page_number)
+
+    if page is None:
+        raise EntityNotFoundError(
+            entity=f"Page {page_number} for Document", entity_id=str(document_id)
+        )
+
+    return PageDetailResponse(
+        id=page.id,
+        document_id=page.document_id,
+        page_number=page.page_number,
+        width_pixels=page.width_pixels,
+        height_pixels=page.height_pixels,
+        dpi=page.dpi,
+        blur_score=page.blur_score,
+        skew_angle=page.skew_angle,
+        quality_flag=page.quality_flag,
+        image_url=_build_page_image_url(request, document_id, page.page_number),
+        created_at=page.created_at,
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/documents/{document_id}/pages/{page_number}/image — Stream Page Image
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{document_id}/pages/{page_number}/image",
+    summary="Stream decomposed page raster image",
+    description="Stream the rendered 300 DPI PNG page raster from derived storage.",
+)
+async def get_page_image(
+    document_id: uuid.UUID,
+    page_number: int,
+    db: AsyncSession = Depends(get_db_session),
+    storage: StorageService = Depends(get_storage_service),
+) -> FileResponse:
+    """Stream rendered PNG raster for a decomposed page."""
+    page_repo = DocumentPageRepository(db)
+    page = await page_repo.get_by_doc_and_number(document_id, page_number)
+
+    if page is None:
+        raise EntityNotFoundError(
+            entity=f"Page {page_number} for Document", entity_id=str(document_id)
+        )
+
+    physical_path = storage.resolve_file_path(page.raw_page_image_path)
+    if not physical_path.is_file():
+        raise FileStorageError(
+            message=f"Decomposed image file for page {page_number} is missing from disk.",
+            details={"document_id": str(document_id), "page": page_number},
+        )
+
+    return FileResponse(
+        path=physical_path,
+        media_type="image/png",
+        filename=f"doc_{document_id}_p{page_number}.png",
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/documents/{document_id}/jobs — List Jobs for Document
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{document_id}/jobs",
+    response_model=List[ProcessingJobResponse],
+    summary="List processing jobs for document",
+    description="Retrieve all processing jobs dispatched for a document with status, progress, and metadata.",
+)
+async def list_document_jobs(
+    document_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db_session),
+) -> List[ProcessingJobResponse]:
+    """List all processing jobs associated with a document."""
+    job_repo = ProcessingJobRepository(db)
+    jobs = await job_repo.get_jobs_for_document(document_id)
+
+    return [
+        ProcessingJobResponse(
+            job_id=j.id,
+            document_id=j.document_id,
+            job_type=j.job_type,
+            status=j.status,
+            progress_percent=j.progress_percent,
+            error_message=j.error_message,
+            execution_metadata=j.execution_metadata,
+            started_at=j.started_at,
+            completed_at=j.completed_at,
+        )
+        for j in jobs
+    ]

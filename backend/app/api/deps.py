@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database.session import get_db_session
 from app.models.user import User
 from app.repositories.user_repo import UserRepository
+from app.services.processing_service import ProcessingService
 from app.services.storage_service import StorageService
 
 # Singleton storage service instance
@@ -78,3 +79,11 @@ async def get_current_user(
         department="Central Land Governance Administration",
     )
     return await user_repo.create(fallback_admin)
+
+
+async def get_processing_service(
+    db: AsyncSession = Depends(get_db_session),
+    storage: StorageService = Depends(get_storage_service),
+) -> ProcessingService:
+    """Provide initialized document processing service."""
+    return ProcessingService(db=db, storage_service=storage)

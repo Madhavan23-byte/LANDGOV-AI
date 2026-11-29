@@ -60,6 +60,7 @@ class StorageService:
                 self.root = root_path
 
         self.originals_dir = self.root / "originals"
+        self.decomposed_dir = self.root / "decomposed"
         self.derived_dir = self.root / "derived"
         self.temp_dir = self.root / "temp"
         self.thumbnails_dir = self.root / "thumbnails"
@@ -70,6 +71,7 @@ class StorageService:
         """Create storage hierarchy if directories do not exist."""
         for directory in (
             self.originals_dir,
+            self.decomposed_dir,
             self.derived_dir,
             self.temp_dir,
             self.thumbnails_dir,
@@ -229,6 +231,56 @@ class StorageService:
                 message="Failed to finalize physical document storage.",
                 details={"document_id": str(document_id), "error": str(exc)},
             ) from exc
+
+    def save_decomposed_page(
+        self,
+        document_id: uuid.UUID,
+        page_number: int,
+        png_bytes: bytes,
+    ) -> Tuple[Path, str, str, int]:
+        """Save a rendered page raster image to storage/decomposed/.
+
+        Args:
+            document_id: Parent document UUID.
+            page_number: 1-indexed page sequence number.
+            png_bytes: Rendered PNG byte stream.
+
+        Returns:
+            Tuple of (final_path, storage_key, sha256_hash, file_size_bytes).
+
+        Raises:
+            FileStorageError: If disk write fails.
+        """
+        dest_filename = f"{document_id}_p{page_number}.png"
+        final_path = self.decomposed_dir / dest_filename
+        storage_key = f"decomposed/{dest_filename}"
+
+        try:
+            final_path.write_bytes(png_bytes)
+            sha256_hash = hashlib.sha256(png_bytes).hexdigest()
+            file_size_bytes = len(png_bytes)
+            return final_path, storage_key, sha256_hash, file_size_bytes
+        except Exception as exc:
+            self.cleanup_file(final_path)
+            logger.exception(
+                "Failed to write decomposed page %s for doc %s",
+                page_number,
+                document_id,
+            )
+            raise FileStorageError(
+                message=f"Failed to save decomposed page {page_number}.",
+                details={
+                    "document_id": str(document_id),
+                    "page": page_number,
+                    "error": str(exc),
+                },
+            ) from exc
+
+    def cleanup_decomposed_pages(self, document_id: uuid.UUID) -> None:
+        """Remove any rendered page rasters matching document_id from storage/decomposed/."""
+        pattern = f"{document_id}_p*.png"
+        for page_file in self.decomposed_dir.glob(pattern):
+            self.cleanup_file(page_file)
 
     def verify_file_integrity(
         self,

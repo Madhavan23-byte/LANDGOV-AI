@@ -49,7 +49,9 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
 
     # Database — async PostgreSQL via asyncpg
-    DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/landgov_ai"
+    DATABASE_URL: str = (
+        "postgresql+asyncpg://postgres:postgres@localhost:5432/landgov_ai"
+    )
     DATABASE_ECHO: bool = False
 
     # Logging
@@ -69,9 +71,7 @@ class Settings(BaseSettings):
     def validate_app_env(cls, v: str) -> str:
         allowed = {"development", "staging", "production", "testing"}
         if v.lower() not in allowed:
-            raise ValueError(
-                f"APP_ENV must be one of {allowed}, got '{v}'"
-            )
+            raise ValueError(f"APP_ENV must be one of {allowed}, got '{v}'")
         return v.lower()
 
     @field_validator("LOG_LEVEL")
@@ -79,18 +79,14 @@ class Settings(BaseSettings):
     def validate_log_level(cls, v: str) -> str:
         allowed = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
         if v.upper() not in allowed:
-            raise ValueError(
-                f"LOG_LEVEL must be one of {allowed}, got '{v}'"
-            )
+            raise ValueError(f"LOG_LEVEL must be one of {allowed}, got '{v}'")
         return v.upper()
 
     @field_validator("MAX_UPLOAD_SIZE_MB")
     @classmethod
     def validate_upload_size(cls, v: int) -> int:
         if v < 1 or v > 500:
-            raise ValueError(
-                f"MAX_UPLOAD_SIZE_MB must be between 1 and 500, got {v}"
-            )
+            raise ValueError(f"MAX_UPLOAD_SIZE_MB must be between 1 and 500, got {v}")
         return v
 
 

@@ -30,6 +30,7 @@ router = APIRouter(prefix="/health", tags=["Health"])
 # Response Schemas
 # ---------------------------------------------------------------------------
 
+
 class HealthResponse(BaseModel):
     """Application health check response."""
 
@@ -51,6 +52,7 @@ class DatabaseHealthResponse(BaseModel):
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
+
 
 @router.get(
     "",
@@ -102,6 +104,7 @@ async def database_health_check(
 
     # Return 503 if connection failed
     from app.core.exceptions import _build_error_response
+
     return _build_error_response(  # type: ignore[return-value]
         code="DATABASE_UNAVAILABLE",
         message="Database is not reachable.",

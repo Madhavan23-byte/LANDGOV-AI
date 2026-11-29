@@ -19,3 +19,9 @@ greenlet==3.1.1
 
 # Environment
 python-dotenv==1.0.1
+
+# PDF & Imaging Subsystem
+PyMuPDF==1.25.1
+opencv-python-headless==4.10.0.84
+Pillow==11.0.0
+numpy==2.5.5

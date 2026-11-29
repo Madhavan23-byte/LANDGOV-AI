@@ -173,6 +173,39 @@ class IntegrityCompromisedError(LandGovError):
         )
 
 
+class DocumentEncryptedError(LandGovError):
+    """Raised when an uploaded document is password-protected or encrypted."""
+
+    def __init__(
+        self,
+        message: str = "The document is password-protected or encrypted and cannot be processed.",
+        details: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        super().__init__(
+            code="DOCUMENT_ENCRYPTED",
+            message=message,
+            status_code=400,
+            details=details,
+        )
+
+
+class FileProcessingError(LandGovError):
+    """Raised when parsing, decomposition, or raster rendering of a document fails."""
+
+    def __init__(
+        self,
+        message: str = "An error occurred while parsing and processing document pages.",
+        details: Optional[Dict[str, Any]] = None,
+        status_code: int = 400,
+    ) -> None:
+        super().__init__(
+            code="PROCESSING_ERROR",
+            message=message,
+            status_code=status_code,
+            details=details,
+        )
+
+
 # ---------------------------------------------------------------------------
 # Error Response Builder
 # ---------------------------------------------------------------------------
