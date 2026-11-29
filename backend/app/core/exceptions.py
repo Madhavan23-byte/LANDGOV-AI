@@ -1,0 +1,187 @@
+"""
+LandGov AI — Centralized Exception Handling.
+
+Defines domain-specific exception classes and global FastAPI exception
+handlers that return consistent, sanitised JSON error responses. Internal
+details (stack traces, file paths, credentials) are never exposed to
+API consumers.
+
+References:
+    - Phase 0: docs/phase-0/api_specification.md (Standard Error Schema)
+    - Phase 0: docs/phase-0/security_and_risk_assessment.md (RSK-005)
+"""
+
+import logging
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Domain Exception Classes
+# ---------------------------------------------------------------------------
+
+class LandGovError(Exception):
+    """Base exception for all LandGov AI domain errors."""
+
+    def __init__(
+        self,
+        code: str = "INTERNAL_ERROR",
+        message: str = "An unexpected error occurred.",
+        status_code: int = 500,
+        details: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+        self.details = details or {}
+        super().__init__(self.message)
+
+
+class DatabaseConnectionError(LandGovError):
+    """Raised when the database is unreachable."""
+
+    def __init__(self, message: str = "Database connection failed.") -> None:
+        super().__init__(
+            code="DATABASE_UNAVAILABLE",
+            message=message,
+            status_code=503,
+        )
+
+
+class ConfigurationError(LandGovError):
+    """Raised when configuration is invalid or missing."""
+
+    def __init__(self, message: str = "Invalid application configuration.") -> None:
+        super().__init__(
+            code="CONFIGURATION_ERROR",
+            message=message,
+            status_code=500,
+        )
+
+
+class EntityNotFoundError(LandGovError):
+    """Raised when a requested entity does not exist."""
+
+    def __init__(self, entity: str, entity_id: str) -> None:
+        super().__init__(
+            code="ENTITY_NOT_FOUND",
+            message=f"The requested {entity} with ID '{entity_id}' was not found.",
+            status_code=404,
+            details={"entity": entity, "entity_id": entity_id},
+        )
+
+
+# ---------------------------------------------------------------------------
+# Error Response Builder
+# ---------------------------------------------------------------------------
+
+def _build_error_response(
+    code: str,
+    message: str,
+    status_code: int,
+    details: Optional[Dict[str, Any]] = None,
+) -> JSONResponse:
+    """Build a standardised error JSON response.
+
+    Follows the error schema from Phase 0 API specification:
+    {
+        "error": {
+            "code": "...",
+            "message": "...",
+            "details": {},
+            "timestamp": "ISO-8601"
+        }
+    }
+    """
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "error": {
+                "code": code,
+                "message": message,
+                "details": details or {},
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Global Exception Handlers
+# ---------------------------------------------------------------------------
+
+def register_exception_handlers(app: FastAPI) -> None:
+    """Register global exception handlers on the FastAPI application.
+
+    Args:
+        app: The FastAPI application instance.
+    """
+
+    @app.exception_handler(LandGovError)
+    async def landgov_error_handler(
+        request: Request, exc: LandGovError
+    ) -> JSONResponse:
+        logger.error(
+            "LandGovError: code=%s message=%s path=%s",
+            exc.code,
+            exc.message,
+            request.url.path,
+        )
+        return _build_error_response(
+            code=exc.code,
+            message=exc.message,
+            status_code=exc.status_code,
+            details=exc.details,
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_exception_handler(
+        request: Request, exc: StarletteHTTPException
+    ) -> JSONResponse:
+        return _build_error_response(
+            code="HTTP_ERROR",
+            message=str(exc.detail),
+            status_code=exc.status_code,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        # Sanitise validation errors — include field-level info but no secrets
+        safe_errors = []
+        for error in exc.errors():
+            safe_errors.append({
+                "field": " -> ".join(str(loc) for loc in error.get("loc", [])),
+                "message": error.get("msg", "Validation error"),
+                "type": error.get("type", "unknown"),
+            })
+        return _build_error_response(
+            code="VALIDATION_ERROR",
+            message="Request validation failed.",
+            status_code=422,
+            details={"errors": safe_errors},
+        )
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(
+        request: Request, exc: Exception
+    ) -> JSONResponse:
+        # Log full traceback internally but never expose it to the client
+        logger.exception(
+            "Unhandled exception on %s %s",
+            request.method,
+            request.url.path,
+        )
+        return _build_error_response(
+            code="INTERNAL_SERVER_ERROR",
+            message="An unexpected internal error occurred.",
+            status_code=500,
+        )

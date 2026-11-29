@@ -1,0 +1,20 @@
+# LandGov AI — Backend Production Dependencies
+# Module 1 | Phase 1 — Backend Foundation
+# Python 3.12.x | Pinned for reproducibility
+
+# Web Framework
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+
+# Data Validation & Settings
+pydantic==2.10.4
+pydantic-settings==2.7.1
+
+# Database ORM & Migration
+sqlalchemy[asyncio]==2.0.36
+asyncpg==0.30.0
+alembic==1.14.1
+greenlet==3.1.1
+
+# Environment
+python-dotenv==1.0.1

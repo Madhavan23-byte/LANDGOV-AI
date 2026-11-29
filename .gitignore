@@ -41,6 +41,7 @@ venv.bak/
 
 # Testing & Coverage
 .pytest_cache/
+.ruff_cache/
 .coverage
 .coverage.*
 htmlcov/

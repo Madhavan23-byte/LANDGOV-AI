@@ -1,0 +1,1 @@
+"""LandGov AI — Core package."""
