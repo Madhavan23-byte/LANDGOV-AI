@@ -2,7 +2,7 @@
 LandGov AI — Test Fixtures and Configuration.
 
 Provides pytest fixtures including test settings, mock database sessions,
-and asynchronous HTTPX test clients.
+transaction-isolated live database sessions, and asynchronous HTTPX test clients.
 """
 
 import sys
@@ -13,14 +13,15 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.pool import NullPool
 
 # Ensure backend directory is in Python path for test discovery
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.core.config import Settings  # noqa: E402
+from app.core.config import Settings, get_settings  # noqa: E402
 from app.main import app  # noqa: E402
 
 
@@ -54,7 +55,9 @@ def mock_db_session_connected() -> AsyncMock:
 def mock_db_session_disconnected() -> AsyncMock:
     """Return a mock database session that simulates a connection failure."""
     session = AsyncMock(spec=AsyncSession)
-    session.execute.side_effect = ConnectionRefusedError("Connection refused by database")
+    session.execute.side_effect = ConnectionRefusedError(
+        "Connection refused by database"
+    )
     return session
 
 
@@ -64,3 +67,20 @@ async def async_client() -> AsyncGenerator[AsyncClient, None]:
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         yield client
+
+
+@pytest_asyncio.fixture
+async def db_session() -> AsyncGenerator[AsyncSession, None]:
+    """Provide a transaction-isolated database session that rolls back after test completion."""
+    settings = get_settings()
+    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+    async with engine.connect() as conn:
+        trans = await conn.begin()
+        session = AsyncSession(bind=conn, expire_on_commit=False)
+        try:
+            yield session
+        finally:
+            await session.close()
+            if trans.is_active:
+                await trans.rollback()
+    await engine.dispose()

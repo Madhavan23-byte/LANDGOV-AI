@@ -1,0 +1,168 @@
+"""
+LandGov AI — Document Repository.
+
+Provides data access and query operations for:
+- Document
+- DocumentFile
+- DocumentPage
+- ProcessingJob
+- DocumentVersion
+
+References:
+    - Phase 0: docs/phase-0/database_design.md
+    - Phase 0: docs/phase-0/api_specification.md
+"""
+
+import uuid
+from typing import List, Optional
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.models.document import Document, DocumentFile
+from app.models.job import ProcessingJob
+from app.models.page import DocumentPage
+from app.models.review import DocumentVersion
+from app.repositories.base import BaseRepository
+
+
+class DocumentRepository(BaseRepository[Document]):
+    """Data access repository for master Document entities."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        super().__init__(Document, session)
+
+    async def get_by_sha256(self, sha256_hash: str) -> Optional[Document]:
+        """Fetch document by cryptographic SHA-256 hash."""
+        stmt = select(Document).where(Document.sha256_hash == sha256_hash)
+        result = await self.session.execute(stmt)
+        return result.scalars().first()
+
+    async def get_by_file_number(self, file_number: str) -> Optional[Document]:
+        """Fetch document by government file number."""
+        stmt = select(Document).where(Document.file_number == file_number)
+        result = await self.session.execute(stmt)
+        return result.scalars().first()
+
+    async def get_with_pages(self, document_id: uuid.UUID) -> Optional[Document]:
+        """Fetch document with eagerly loaded pages ordered by page_number."""
+        stmt = (
+            select(Document)
+            .where(Document.id == document_id)
+            .options(selectinload(Document.pages))
+        )
+        result = await self.session.execute(stmt)
+        return result.scalars().first()
+
+    async def get_with_files(self, document_id: uuid.UUID) -> Optional[Document]:
+        """Fetch document with eagerly loaded file tier artifacts."""
+        stmt = (
+            select(Document)
+            .where(Document.id == document_id)
+            .options(selectinload(Document.files))
+        )
+        result = await self.session.execute(stmt)
+        return result.scalars().first()
+
+    async def filter_documents(
+        self,
+        document_type: Optional[str] = None,
+        processing_status: Optional[str] = None,
+        skip: int = 0,
+        limit: int = 20,
+    ) -> List[Document]:
+        """Query documents with optional type and status filters."""
+        stmt = select(Document)
+        if document_type:
+            stmt = stmt.where(Document.document_type == document_type)
+        if processing_status:
+            stmt = stmt.where(Document.processing_status == processing_status)
+        stmt = stmt.order_by(Document.created_at.desc()).offset(skip).limit(limit)
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+
+class DocumentPageRepository(BaseRepository[DocumentPage]):
+    """Data access repository for decomposed DocumentPage entities."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        super().__init__(DocumentPage, session)
+
+    async def get_by_doc_and_number(
+        self, document_id: uuid.UUID, page_number: int
+    ) -> Optional[DocumentPage]:
+        """Fetch page by document UUID and 1-indexed page number."""
+        stmt = select(DocumentPage).where(
+            DocumentPage.document_id == document_id,
+            DocumentPage.page_number == page_number,
+        )
+        result = await self.session.execute(stmt)
+        return result.scalars().first()
+
+    async def get_pages_for_document(
+        self, document_id: uuid.UUID
+    ) -> List[DocumentPage]:
+        """Fetch all pages for a document ordered by page_number."""
+        stmt = (
+            select(DocumentPage)
+            .where(DocumentPage.document_id == document_id)
+            .order_by(DocumentPage.page_number.asc())
+        )
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+
+class DocumentFileRepository(BaseRepository[DocumentFile]):
+    """Data access repository for DocumentFile storage artifacts."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        super().__init__(DocumentFile, session)
+
+    async def get_files_for_document(
+        self, document_id: uuid.UUID, file_category: Optional[str] = None
+    ) -> List[DocumentFile]:
+        """Fetch file artifacts for a document, optionally filtered by category."""
+        stmt = select(DocumentFile).where(DocumentFile.document_id == document_id)
+        if file_category:
+            stmt = stmt.where(DocumentFile.file_category == file_category)
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+
+class ProcessingJobRepository(BaseRepository[ProcessingJob]):
+    """Data access repository for asynchronous ProcessingJob entities."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        super().__init__(ProcessingJob, session)
+
+    async def get_jobs_for_document(
+        self, document_id: uuid.UUID
+    ) -> List[ProcessingJob]:
+        """Fetch processing jobs for a document ordered by start time."""
+        stmt = (
+            select(ProcessingJob)
+            .where(ProcessingJob.document_id == document_id)
+            .order_by(ProcessingJob.started_at.desc())
+        )
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+
+class DocumentVersionRepository(BaseRepository[DocumentVersion]):
+    """Data access repository for immutable DocumentVersion snapshots."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        super().__init__(DocumentVersion, session)
+
+    async def get_latest_version(
+        self, document_id: uuid.UUID
+    ) -> Optional[DocumentVersion]:
+        """Fetch the highest version number record for a document."""
+        stmt = (
+            select(DocumentVersion)
+            .where(DocumentVersion.document_id == document_id)
+            .order_by(DocumentVersion.version_number.desc())
+        )
+        result = await self.session.execute(stmt)
+        return result.scalars().first()
