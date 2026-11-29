@@ -23,6 +23,23 @@ from app.models.audit import AuditLog
 from app.models.document import Document, DocumentFile, DocumentSource
 from app.models.field import ExtractedField, VerifiedField
 from app.models.job import ProcessingJob
+from app.models.module2 import (
+    CanonicalParty,
+    CanonicalPartyMerge,
+    EncumbranceProperty,
+    EncumbranceRecord,
+    InstrumentParty,
+    InstrumentProperty,
+    LegalInstrument,
+    LineageRelationship,
+    Property,
+    PropertyIdentifier,
+    PropertyLineageTransition,
+    PropertySchedule,
+    ReconciliationRecord,
+    RecordedTransaction,
+    TitleExaminationReport,
+)
 from app.models.ocr import OCRResult
 from app.models.page import DocumentPage
 from app.models.review import DocumentVersion, ReviewRecord
@@ -43,4 +60,20 @@ __all__ = [
     "DocumentVersion",
     "DocumentTag",
     "AuditLog",
+    # Module 2 Entities
+    "Property",
+    "PropertyIdentifier",
+    "PropertyLineageTransition",
+    "CanonicalParty",
+    "CanonicalPartyMerge",
+    "LegalInstrument",
+    "InstrumentProperty",
+    "InstrumentParty",
+    "PropertySchedule",
+    "RecordedTransaction",
+    "LineageRelationship",
+    "EncumbranceRecord",
+    "EncumbranceProperty",
+    "ReconciliationRecord",
+    "TitleExaminationReport",
 ]
