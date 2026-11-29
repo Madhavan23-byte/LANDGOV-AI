@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from app.models.job import ProcessingJob
     from app.models.page import DocumentPage
     from app.models.review import DocumentVersion, ReviewRecord
+    from app.models.tag import DocumentTag
     from app.models.user import User
 
 
@@ -206,6 +207,12 @@ class Document(Base):
     )
     versions: Mapped[List["DocumentVersion"]] = relationship(
         "DocumentVersion",
+        back_populates="document",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+    tags: Mapped[List["DocumentTag"]] = relationship(
+        "DocumentTag",
         back_populates="document",
         cascade="all, delete-orphan",
         lazy="selectin",

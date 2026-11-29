@@ -26,6 +26,7 @@ from app.models.job import ProcessingJob
 from app.models.ocr import OCRResult
 from app.models.page import DocumentPage
 from app.models.review import DocumentVersion, ReviewRecord
+from app.models.tag import DocumentTag
 from app.models.user import User
 
 __all__ = [
@@ -40,5 +41,6 @@ __all__ = [
     "VerifiedField",
     "ReviewRecord",
     "DocumentVersion",
+    "DocumentTag",
     "AuditLog",
 ]

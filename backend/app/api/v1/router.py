@@ -7,7 +7,16 @@ mounted on the application under the configured API_V1_PREFIX.
 
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import documents, fields, health, ocr, processing, reviews
+from app.api.v1.endpoints import (
+    documents,
+    fields,
+    health,
+    ocr,
+    processing,
+    reviews,
+    search,
+    tags,
+)
 
 api_v1_router = APIRouter()
 
@@ -28,3 +37,9 @@ api_v1_router.include_router(reviews.router)
 
 # Granular field verification endpoints: /api/v1/fields
 api_v1_router.include_router(fields.router)
+
+# Unified search & discovery endpoints: /api/v1/search, /api/v1/search/suggestions
+api_v1_router.include_router(search.router)
+
+# Document organization and tagging endpoints: /api/v1/tags, /api/v1/documents/{id}/tags
+api_v1_router.include_router(tags.router)

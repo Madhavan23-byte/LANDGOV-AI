@@ -24,6 +24,7 @@ from app.ocr.service import OCRService
 from app.repositories.user_repo import UserRepository
 from app.services.processing_service import ProcessingService
 from app.services.review_service import ReviewService
+from app.services.search_service import SearchService
 from app.services.storage_service import StorageService
 
 # Singleton storage service instance
@@ -112,3 +113,10 @@ async def get_review_service(
 ) -> ReviewService:
     """Provide initialized human verification and review service."""
     return ReviewService(db=db)
+
+
+async def get_search_service(
+    db: AsyncSession = Depends(get_db_session),
+) -> SearchService:
+    """Provide initialized search and document organization service."""
+    return SearchService(session=db)
