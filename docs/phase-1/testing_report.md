@@ -10,11 +10,11 @@ The automated test suite for Phase 1 was executed using `pytest 8.3.4`, `pytest-
 
 | Metric | Target | Actual Result | Status |
 |---|---|---|:---:|
-| **Total Test Cases** | $\ge 8$ | **12** | **PASS** |
-| **Passed Tests** | 100% | **12** | **PASS** |
+| **Total Test Cases** | $\ge 8$ | **13** | **PASS** |
+| **Passed Tests** | 100% | **13** | **PASS** |
 | **Failed Tests** | 0 | **0** | **PASS** |
 | **Skipped Tests** | 0 | **0** | **PASS** |
-| **Execution Duration** | $< 5.0$ seconds | **0.06 seconds** | **PASS** |
+| **Execution Duration** | $< 5.0$ seconds | **0.30 seconds** | **PASS** |
 | **Code Quality (Ruff)** | 0 linting errors | **0 errors (All checks passed)** | **PASS** |
 
 ---
@@ -39,6 +39,7 @@ The automated test suite for Phase 1 was executed using `pytest 8.3.4`, `pytest-
 | `test_application_health_returns_200` | Verifies `GET /api/v1/health` returns HTTP 200 with all metadata fields matching configured settings. | **PASSED** |
 | `test_database_health_connected` | Verifies `GET /api/v1/health/database` returns HTTP 200 and `status: connected` when PostgreSQL connectivity succeeds (tested via mock session dependency override). | **PASSED** |
 | `test_database_health_unavailable` | Verifies `GET /api/v1/health/database` returns HTTP 503 and `DATABASE_UNAVAILABLE` error schema when DB is unreachable. Asserts no passwords or internal host strings are leaked in response. | **PASSED** |
+| `test_database_health_live_connection` | Verifies `GET /api/v1/health/database` directly executes `SELECT 1` against the live local PostgreSQL 16 `landgov_ai` instance and returns HTTP 200 OK. | **PASSED** |
 | `test_api_documentation_endpoints` | Verifies that `/docs` (Swagger UI) and `/redoc` (ReDoc) return HTTP 200 OK. | **PASSED** |
 | `test_openapi_json_available` | Verifies that `/openapi.json` is generated with correct title and paths. | **PASSED** |
 | `test_nonexistent_route_returns_standard_error` | Verifies that unrouted 404 requests return the standardized JSON error structure without exposing internal traceback. | **PASSED** |

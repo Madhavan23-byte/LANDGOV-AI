@@ -81,6 +81,18 @@ async def test_database_health_unavailable(
 
 
 @pytest.mark.asyncio
+async def test_database_health_live_connection(async_client: AsyncClient):
+    """Verify GET /api/v1/health/database directly against the live database."""
+    response = await async_client.get("/api/v1/health/database")
+    # In an environment with configured PostgreSQL, this returns 200 connected
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "connected"
+    assert data["database"] == "postgresql"
+    assert "timestamp" in data
+
+
+@pytest.mark.asyncio
 async def test_api_documentation_endpoints(async_client: AsyncClient):
     """Verify that Swagger UI and ReDoc endpoints are available."""
     docs_resp = await async_client.get("/docs")
