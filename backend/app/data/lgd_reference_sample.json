@@ -1,0 +1,195 @@
+{
+  "version": "1.0.0",
+  "source": "Local Government Directory (LGD) Ministry of Panchayati Raj, Government of India - Reference Snapshot",
+  "as_of_year": 2026,
+  "states": {
+    "IN-TN": {
+      "state_name": "Tamil Nadu",
+      "state_code": "IN-TN",
+      "districts": {
+        "TIRUVALLUR": {
+          "district_name": "Tiruvallur",
+          "lgd_code": "586",
+          "taluks": {
+            "POONAMALLEE": {
+              "taluk_name": "Poonamallee",
+              "lgd_code": "05721",
+              "villages": {
+                "629123": {
+                  "village_name": "Perumalpattu",
+                  "lgd_code": "629123"
+                },
+                "629124": {
+                  "village_name": "Thiruninravur",
+                  "lgd_code": "629124"
+                },
+                "629125": {
+                  "village_name": "Nemam",
+                  "lgd_code": "629125"
+                }
+              }
+            },
+            "TIRUVALLUR": {
+              "taluk_name": "Tiruvallur",
+              "lgd_code": "05722",
+              "villages": {
+                "629201": {
+                  "village_name": "Pattabiram",
+                  "lgd_code": "629201"
+                },
+                "629202": {
+                  "village_name": "Sevvapet",
+                  "lgd_code": "629202"
+                }
+              }
+            }
+          }
+        },
+        "KANCHEEPURAM": {
+          "district_name": "Kancheepuram",
+          "lgd_code": "587",
+          "taluks": {
+            "SRIPERUMBUDUR": {
+              "taluk_name": "Sriperumbudur",
+              "lgd_code": "05730",
+              "villages": {
+                "630101": {
+                  "village_name": "Sriperumbudur",
+                  "lgd_code": "630101"
+                },
+                "630102": {
+                  "village_name": "Irungattukottai",
+                  "lgd_code": "630102"
+                }
+              }
+            }
+          }
+        },
+        "CHENNAI": {
+          "district_name": "Chennai",
+          "lgd_code": "585",
+          "taluks": {
+            "EGMORE": {
+              "taluk_name": "Egmore",
+              "lgd_code": "05710",
+              "villages": {
+                "631001": {
+                  "village_name": "Egmore",
+                  "lgd_code": "631001"
+                },
+                "631002": {
+                  "village_name": "Nungambakkam",
+                  "lgd_code": "631002"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "IN-UP": {
+      "state_name": "Uttar Pradesh",
+      "state_code": "IN-UP",
+      "districts": {
+        "LUCKNOW": {
+          "district_name": "Lucknow",
+          "lgd_code": "157",
+          "taluks": {
+            "BAKSHI KA TALAB": {
+              "taluk_name": "Bakshi Ka Talab",
+              "lgd_code": "00812",
+              "villages": {
+                "134567": {
+                  "village_name": "Chandpur",
+                  "lgd_code": "134567"
+                },
+                "134568": {
+                  "village_name": "Kathwara",
+                  "lgd_code": "134568"
+                }
+              }
+            },
+            "SAROJINI NAGAR": {
+              "taluk_name": "Sarojini Nagar",
+              "lgd_code": "00813",
+              "villages": {
+                "134601": {
+                  "village_name": "Amausi",
+                  "lgd_code": "134601"
+                }
+              }
+            }
+          }
+        },
+        "VARANASI": {
+          "district_name": "Varanasi",
+          "lgd_code": "178",
+          "taluks": {
+            "PINDRA": {
+              "taluk_name": "Pindra",
+              "lgd_code": "00920",
+              "villages": {
+                "135101": {
+                  "village_name": "Pindra",
+                  "lgd_code": "135101"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "IN-MH": {
+      "state_name": "Maharashtra",
+      "state_code": "IN-MH",
+      "districts": {
+        "PUNE": {
+          "district_name": "Pune",
+          "lgd_code": "490",
+          "taluks": {
+            "HAVELI": {
+              "taluk_name": "Haveli",
+              "lgd_code": "04250",
+              "villages": {
+                "543210": {
+                  "village_name": "Wagholi",
+                  "lgd_code": "543210"
+                },
+                "543211": {
+                  "village_name": "Hadapsar",
+                  "lgd_code": "543211"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "IN-KA": {
+      "state_name": "Karnataka",
+      "state_code": "IN-KA",
+      "districts": {
+        "BENGALURU URBAN": {
+          "district_name": "Bengaluru Urban",
+          "lgd_code": "528",
+          "taluks": {
+            "BANGALORE NORTH": {
+              "taluk_name": "Bangalore North",
+              "lgd_code": "05120",
+              "villages": {
+                "654321": {
+                  "village_name": "Yelahanka",
+                  "lgd_code": "654321"
+                },
+                "654322": {
+                  "village_name": "Hebbal",
+                  "lgd_code": "654322"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -14,6 +14,7 @@ from app.api.v1.endpoints import (
     health,
     ocr,
     processing,
+    properties,
     reviews,
     search,
     tags,
@@ -47,3 +48,7 @@ api_v1_router.include_router(search.router)
 
 # Document organization and tagging endpoints: /api/v1/tags, /api/v1/documents/{id}/tags
 api_v1_router.include_router(tags.router)
+
+# Module 2 Property normalization & resolution endpoints: /api/v1/properties
+api_v1_router.include_router(properties.router)
+

@@ -24,8 +24,10 @@ from app.database.session import get_db_session
 from app.extraction.service import FieldExtractionService
 from app.models.user import User
 from app.ocr.service import OCRService
+from app.repositories.property_repo import PropertyRepository
 from app.repositories.user_repo import UserRepository
 from app.services.processing_service import ProcessingService
+from app.services.property_resolution_service import PropertyResolutionService
 from app.services.review_service import ReviewService
 from app.services.search_service import SearchService
 from app.services.storage_service import StorageService
@@ -192,3 +194,19 @@ async def get_search_service(
 ) -> SearchService:
     """Provide initialized search and document organization service."""
     return SearchService(session=db)
+
+
+async def get_property_repository(
+    db: AsyncSession = Depends(get_db_session),
+) -> PropertyRepository:
+    """Provide initialized property and identifier repository."""
+    return PropertyRepository(session=db)
+
+
+async def get_property_resolution_service(
+    db: AsyncSession = Depends(get_db_session),
+) -> PropertyResolutionService:
+    """Provide initialized property resolution and registration service."""
+    repo = PropertyRepository(session=db)
+    return PropertyResolutionService(repository=repo)
+

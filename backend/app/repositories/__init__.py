@@ -19,6 +19,7 @@ from app.repositories.field_repo import (
     ReviewRecordRepository,
     VerifiedFieldRepository,
 )
+from app.repositories.property_repo import PropertyRepository
 from app.repositories.user_repo import DocumentSourceRepository, UserRepository
 
 __all__ = [
@@ -35,4 +36,5 @@ __all__ = [
     "ReviewRecordRepository",
     "OCRResultRepository",
     "AuditLogRepository",
+    "PropertyRepository",
 ]
