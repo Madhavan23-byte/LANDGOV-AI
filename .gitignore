@@ -74,6 +74,12 @@ backend/storage/*
 *.sqlite
 *.sqlite3
 
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+.eslintcache
+
 # OS generated files
 .DS_Store
 Thumbs.db
