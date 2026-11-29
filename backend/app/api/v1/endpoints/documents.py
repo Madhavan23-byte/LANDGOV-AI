@@ -52,6 +52,7 @@ from app.repositories.document_repo import (
     DocumentRepository,
     ProcessingJobRepository,
 )
+from app.processing.enhancer import EnhancementConfig
 from app.schemas.document import (
     DocumentCreateResponse,
     DocumentDetailResponse,
@@ -61,8 +62,13 @@ from app.schemas.document import (
 )
 from app.schemas.processing import (
     DecomposeRequest,
+    DocumentEnhancementResponse,
     DocumentPagesResponse,
+    EnhanceDocumentRequest,
+    EnhancePageRequest,
+    PageComparisonResponse,
     PageDetailResponse,
+    PageEnhancementResponse,
     ProcessingJobResponse,
 )
 from app.services.processing_service import ProcessingService
@@ -664,3 +670,144 @@ async def list_document_jobs(
         )
         for j in jobs
     ]
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/documents/{document_id}/enhance — Document-Wide Enhancement
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/{document_id}/enhance",
+    response_model=DocumentEnhancementResponse,
+    summary="Enhance all decomposed pages for a document",
+    description=(
+        "Execute non-destructive OpenCV preprocessing across all decomposed pages: "
+        "deskewing, noise reduction, illumination correction, CLAHE contrast enhancement, "
+        "and optional stamp/seal color preservation. Enhanced rasters are saved in storage/derived/."
+    ),
+)
+async def enhance_document(
+    request: Request,
+    document_id: uuid.UUID,
+    body: EnhanceDocumentRequest = EnhanceDocumentRequest(),
+    service: ProcessingService = Depends(get_processing_service),
+) -> DocumentEnhancementResponse:
+    """Enhance all pages in a document with the selected profile."""
+    config = EnhancementConfig.from_profile(
+        profile=body.profile,
+        preserve_color=body.preserve_color,
+        binarize_enabled=body.binarize,
+    )
+    return await service.enhance_document(
+        document_id=document_id,
+        config=config,
+        base_url=str(request.base_url),
+    )
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/documents/{document_id}/pages/{page_number}/enhance — Single Page
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/{document_id}/pages/{page_number}/enhance",
+    response_model=PageEnhancementResponse,
+    summary="Enhance a single decomposed page",
+    description=(
+        "Apply tailored preprocessing filters to an individual decomposed page, "
+        "measure before/after optical metrics, and evaluate quality improvement."
+    ),
+)
+async def enhance_page(
+    request: Request,
+    document_id: uuid.UUID,
+    page_number: int,
+    body: EnhancePageRequest = EnhancePageRequest(),
+    service: ProcessingService = Depends(get_processing_service),
+) -> PageEnhancementResponse:
+    """Enhance a specific page with fine-grained configuration."""
+    overrides = body.custom_params or {}
+    overrides["preserve_color"] = body.preserve_color
+    overrides["binarize_enabled"] = body.binarize
+
+    config = EnhancementConfig.from_profile(
+        profile=body.profile,
+        **overrides,
+    )
+    return await service.enhance_page(
+        document_id=document_id,
+        page_number=page_number,
+        config=config,
+        base_url=str(request.base_url),
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/documents/{document_id}/pages/{page_number}/enhanced-image — Stream
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{document_id}/pages/{page_number}/enhanced-image",
+    summary="Stream enhanced derived page raster",
+    description="Stream the preprocessed 300 DPI PNG page raster from derived storage.",
+)
+async def get_enhanced_page_image(
+    document_id: uuid.UUID,
+    page_number: int,
+    db: AsyncSession = Depends(get_db_session),
+    storage: StorageService = Depends(get_storage_service),
+) -> FileResponse:
+    """Stream enhanced PNG raster from derived storage tier."""
+    page_repo = DocumentPageRepository(db)
+    page = await page_repo.get_by_doc_and_number(document_id, page_number)
+
+    if page is None:
+        raise EntityNotFoundError(
+            entity=f"Page {page_number} for Document", entity_id=str(document_id)
+        )
+
+    if not page.enhanced_image_path:
+        raise EntityNotFoundError(
+            entity=f"Enhanced image for page {page_number}", entity_id=str(document_id)
+        )
+
+    physical_path = storage.resolve_file_path(page.enhanced_image_path)
+    if not physical_path.is_file():
+        raise FileStorageError(
+            message=f"Enhanced image file for page {page_number} is missing on disk.",
+            details={"document_id": str(document_id), "page": page_number},
+        )
+
+    return FileResponse(
+        path=physical_path,
+        media_type="image/png",
+        filename=f"doc_{document_id}_p{page_number}_enhanced.png",
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/documents/{document_id}/pages/{page_number}/comparison — Metrics
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{document_id}/pages/{page_number}/comparison",
+    response_model=PageComparisonResponse,
+    summary="Compare raw decomposed and enhanced page metrics",
+    description="Retrieve side-by-side optical metrics and recommendation between raw and enhanced versions.",
+)
+async def compare_page_versions(
+    request: Request,
+    document_id: uuid.UUID,
+    page_number: int,
+    service: ProcessingService = Depends(get_processing_service),
+) -> PageComparisonResponse:
+    """Fetch optical metric comparison and recommendation for a page."""
+    return await service.compare_page(
+        document_id=document_id,
+        page_number=page_number,
+        base_url=str(request.base_url),
+    )

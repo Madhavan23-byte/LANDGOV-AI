@@ -8,11 +8,23 @@ Provides:
 """
 
 from app.processing.decomposer import DecomposedPageData, DocumentDecomposer
+from app.processing.enhancer import (
+    EnhancedPageResult,
+    EnhancementConfig,
+    EnhancementProfile,
+    ImageEnhancer,
+    ImageMetrics,
+)
 from app.processing.iqa import ImageQualityAssessor, IQAMetrics
 
 __all__ = [
     "DecomposedPageData",
     "DocumentDecomposer",
+    "EnhancedPageResult",
+    "EnhancementConfig",
+    "EnhancementProfile",
+    "ImageEnhancer",
+    "ImageMetrics",
     "ImageQualityAssessor",
     "IQAMetrics",
 ]

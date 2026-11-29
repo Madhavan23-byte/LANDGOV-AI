@@ -282,6 +282,56 @@ class StorageService:
         for page_file in self.decomposed_dir.glob(pattern):
             self.cleanup_file(page_file)
 
+    def save_derived_enhanced_page(
+        self,
+        document_id: uuid.UUID,
+        page_number: int,
+        png_bytes: bytes,
+    ) -> Tuple[Path, str, str, int]:
+        """Save an enhanced derived page raster to storage/derived/.
+
+        Args:
+            document_id: Parent document UUID.
+            page_number: 1-indexed page number.
+            png_bytes: PNG raster bytes.
+
+        Returns:
+            Tuple of (physical_path, storage_key, sha256_hash, file_size_bytes).
+
+        Raises:
+            FileStorageError: If disk write fails.
+        """
+        dest_filename = f"{document_id}_p{page_number}_enhanced.png"
+        final_path = self.derived_dir / dest_filename
+        storage_key = f"derived/{dest_filename}"
+
+        try:
+            final_path.write_bytes(png_bytes)
+            sha256_hash = hashlib.sha256(png_bytes).hexdigest()
+            file_size_bytes = len(png_bytes)
+            return final_path, storage_key, sha256_hash, file_size_bytes
+        except Exception as exc:
+            self.cleanup_file(final_path)
+            logger.exception(
+                "Failed to write enhanced page %s for doc %s",
+                page_number,
+                document_id,
+            )
+            raise FileStorageError(
+                message=f"Failed to save enhanced page {page_number}.",
+                details={
+                    "document_id": str(document_id),
+                    "page": page_number,
+                    "error": str(exc),
+                },
+            ) from exc
+
+    def cleanup_derived_pages(self, document_id: uuid.UUID) -> None:
+        """Remove any enhanced page rasters matching document_id from storage/derived/."""
+        pattern = f"{document_id}_p*_enhanced.png"
+        for page_file in self.derived_dir.glob(pattern):
+            self.cleanup_file(page_file)
+
     def verify_file_integrity(
         self,
         file_path: Path,
