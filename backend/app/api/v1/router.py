@@ -12,6 +12,7 @@ from app.api.v1.endpoints import (
     documents,
     fields,
     health,
+    instruments,
     ocr,
     processing,
     properties,
@@ -51,4 +52,7 @@ api_v1_router.include_router(tags.router)
 
 # Module 2 Property normalization & resolution endpoints: /api/v1/properties
 api_v1_router.include_router(properties.router)
+
+# Module 2 Legal instrument ingestion and query endpoints: /api/v1/instruments
+api_v1_router.include_router(instruments.router)
 

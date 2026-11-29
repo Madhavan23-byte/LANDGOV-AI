@@ -24,10 +24,16 @@ from app.database.session import get_db_session
 from app.extraction.service import FieldExtractionService
 from app.models.user import User
 from app.ocr.service import OCRService
+from app.repositories.instrument_repo import InstrumentRepository
 from app.repositories.property_repo import PropertyRepository
 from app.repositories.user_repo import UserRepository
+from app.services.area_converter import AreaExtentConverter
+from app.services.instrument_classification_service import InstrumentClassificationService
+from app.services.instrument_ingestion_service import InstrumentIngestionService
+from app.services.pii_masking import PiiMaskingService
 from app.services.processing_service import ProcessingService
 from app.services.property_resolution_service import PropertyResolutionService
+from app.services.recital_clause_parser import RecitalClauseParser
 from app.services.review_service import ReviewService
 from app.services.search_service import SearchService
 from app.services.storage_service import StorageService
@@ -209,4 +215,26 @@ async def get_property_resolution_service(
     """Provide initialized property resolution and registration service."""
     repo = PropertyRepository(session=db)
     return PropertyResolutionService(repository=repo)
+
+
+async def get_instrument_repository(
+    db: AsyncSession = Depends(get_db_session),
+) -> InstrumentRepository:
+    """Provide initialized instrument and party repository."""
+    return InstrumentRepository(session=db)
+
+
+async def get_instrument_ingestion_service(
+    db: AsyncSession = Depends(get_db_session),
+) -> InstrumentIngestionService:
+    """Provide initialized instrument ingestion service with all dependencies."""
+    return InstrumentIngestionService(
+        db=db,
+        property_repo=PropertyRepository(session=db),
+        instrument_repo=InstrumentRepository(session=db),
+        classification_service=InstrumentClassificationService(),
+        pii_masking_service=PiiMaskingService(),
+        recital_parser=RecitalClauseParser(),
+        area_converter=AreaExtentConverter(),
+    )
 
