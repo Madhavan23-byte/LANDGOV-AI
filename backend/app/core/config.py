@@ -12,8 +12,18 @@ References:
 from functools import lru_cache
 from typing import List, Optional
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEVELOPMENT_FALLBACK_SECRETS = {
+    "landgov-ai-super-secret-key-change-in-production-2026",
+    "landgov_ai_secure_super_secret_key_change_in_production_2026_jwt_signing",
+    "secret",
+    "changeme",
+    "admin",
+    "password",
+    "default",
+}
 
 
 class Settings(BaseSettings):
@@ -64,6 +74,12 @@ class Settings(BaseSettings):
     ALLOW_INSECURE_TEST_FALLBACK: bool = True
     CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://localhost:5173"]
 
+    # Login Rate Limiting
+    LOGIN_RATE_LIMIT_ENABLED: bool = True
+    LOGIN_RATE_LIMIT_MAX_ATTEMPTS: int = 5
+    LOGIN_RATE_LIMIT_WINDOW_SECONDS: int = 60
+    LOGIN_RATE_LIMIT_LOCKOUT_SECONDS: int = 300
+
     # Upload limits (enforced in later phases)
     MAX_UPLOAD_SIZE_MB: int = 50
 
@@ -98,6 +114,27 @@ class Settings(BaseSettings):
         if v < 1 or v > 500:
             raise ValueError(f"MAX_UPLOAD_SIZE_MB must be between 1 and 500, got {v}")
         return v
+
+    @model_validator(mode="after")
+    def validate_production_security(self) -> "Settings":
+        env = self.APP_ENV.lower()
+        if env in ("staging", "production"):
+            sec = (self.SECRET_KEY or "").strip()
+            if not sec:
+                raise ValueError("SECRET_KEY must be configured in staging and production.")
+            if sec in DEVELOPMENT_FALLBACK_SECRETS or "change-in-production" in sec.lower():
+                raise ValueError(
+                    f"Insecure SECRET_KEY: development fallback or default secret is prohibited in {env}."
+                )
+            if len(sec) < 32:
+                raise ValueError(
+                    f"Weak SECRET_KEY: secret must be at least 32 characters in {env}, got {len(sec)}."
+                )
+            if self.ALLOW_INSECURE_TEST_FALLBACK:
+                raise ValueError(
+                    f"ALLOW_INSECURE_TEST_FALLBACK must be False in {env}."
+                )
+        return self
 
 
 @lru_cache

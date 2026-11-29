@@ -24,7 +24,9 @@ from httpx import ASGITransport, AsyncClient
 
 from app.api.deps import get_storage_service
 from app.core.exceptions import FileStorageError
+from app.core.rate_limiter import get_login_rate_limiter
 from app.core.security import create_access_token, hash_password
+from app.database.init_db import seed_initial_data
 from app.database.session import get_db_session
 from app.main import app
 from app.models.user import User
@@ -46,6 +48,7 @@ def create_minimal_pdf() -> bytes:
 @pytest_asyncio.fixture
 async def sec_env(tmp_path: Path, db_session):
     """Provide isolated storage, clean test database, and registered institutional users."""
+    await get_login_rate_limiter().clear_all()
     test_storage = StorageService(storage_root=tmp_path)
     user_repo = UserRepository(db_session)
 
@@ -130,9 +133,11 @@ async def sec_env(tmp_path: Path, db_session):
             "reviewer": reviewer_user,
             "auditor": auditor_user,
             "deactivated": deactivated_user,
+            "db_session": db_session,
         }
 
     app.dependency_overrides.clear()
+    await get_login_rate_limiter().clear_all()
 
 
 # ---------------------------------------------------------------------------
@@ -359,3 +364,189 @@ def test_storage_boundary_escape_prevention(tmp_path):
     # Path traversal attempt outside root
     with pytest.raises(FileStorageError):
         storage.resolve_file_path("../../outside_secret.key")
+
+
+# ---------------------------------------------------------------------------
+# 4. Rate Limiting, Seeded Account Safety & Credential Rotation Tests
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_login_rate_limiting_lockout_and_reset(sec_env):
+    """Verify repeated failed logins trigger HTTP 429 RateLimitExceeded with Retry-After header."""
+    client = sec_env["client"]
+    officer = sec_env["officer"]
+
+    # 4 failed attempts should return 401
+    for _ in range(4):
+        resp = await client.post(
+            "/api/v1/auth/login",
+            json={"username": officer.username, "password": "WrongPassword123!"},
+        )
+        assert resp.status_code == 401
+
+    # 5th attempt triggers rate limit lockout -> HTTP 429
+    resp_limit = await client.post(
+        "/api/v1/auth/login",
+        json={"username": officer.username, "password": "WrongPassword123!"},
+    )
+    assert resp_limit.status_code == 429
+    assert resp_limit.json()["error"]["code"] == "RATE_LIMIT_EXCEEDED"
+    assert "Retry-After" in resp_limit.headers
+
+
+@pytest.mark.asyncio
+async def test_seeded_accounts_independent_passwords_and_forced_rotation(sec_env):
+    """Verify seed_initial_data provisions independent credentials and requires forced rotation."""
+    db_session = sec_env["db_session"]
+    creds = await seed_initial_data(db_session)
+
+    # Returned credentials must be non-empty and independent
+    assert len(creds) > 0
+    # Every generated password must be at least 16 characters and unique
+    passwords = list(creds.values())
+    assert all(len(p) >= 16 for p in passwords)
+    assert len(set(passwords)) == len(passwords)
+
+    # Query seeded users in DB: each must have must_change_password=True
+    user_repo = UserRepository(db_session)
+    for username in creds.keys():
+        user = await user_repo.get_by_username(username)
+        assert user is not None
+        assert user.must_change_password is True
+
+
+@pytest.mark.asyncio
+async def test_forced_password_change_lifecycle(sec_env):
+    """Verify account with must_change_password=True cannot access normal endpoints until password changed."""
+    client = sec_env["client"]
+    db_session = sec_env["db_session"]
+    user_repo = UserRepository(db_session)
+
+    # Create temporary user with forced password change
+    await user_repo.create(
+        User(
+            username="forced_change_user",
+            email="forced@landgov.internal",
+            hashed_password=hash_password("InitialRandomSecret123!"),
+            full_name="Forced User",
+            role="REVENUE_OFFICER",
+            department="Taluk",
+            is_active=True,
+            must_change_password=True,
+        )
+    )
+
+    # Login succeeds but flags must_change_password=True
+    login_resp = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "forced_change_user", "password": "InitialRandomSecret123!"},
+    )
+    assert login_resp.status_code == 200
+    token = login_resp.json()["access_token"]
+    assert login_resp.json()["must_change_password"] is True
+
+    # Attempting normal endpoint (e.g. GET /api/v1/documents) is blocked -> 403 Forbidden
+    doc_resp = await client.get(
+        "/api/v1/documents",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert doc_resp.status_code == 403
+    assert doc_resp.json()["error"]["code"] == "PERMISSION_DENIED"
+    assert "Password change is required" in doc_resp.json()["error"]["message"]
+
+    # Calling change-password with wrong current password -> 401
+    bad_change = await client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "WrongCurrentPassword!", "new_password": "NewStrongPassword2026!"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert bad_change.status_code == 401
+
+    # Calling change-password with short new password (< 8 chars) -> 422 Unprocessable Entity
+    short_change = await client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "InitialRandomSecret123!", "new_password": "short"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert short_change.status_code == 422
+
+    # Calling change-password with valid credentials -> 200 OK
+    good_change = await client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "InitialRandomSecret123!", "new_password": "NewStrongPassword2026!"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert good_change.status_code == 200
+    assert good_change.json()["must_change_password"] is False
+
+    # Now calling normal endpoint succeeds -> 200 OK
+    doc_resp_after = await client.get(
+        "/api/v1/documents",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert doc_resp_after.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_token_revocation_via_account_deactivation(sec_env):
+    """Verify deactivating an account in the database immediately invalidates active tokens."""
+    client = sec_env["client"]
+    officer = sec_env["officer"]
+    db_session = sec_env["db_session"]
+
+    # Generate valid token
+    token = create_access_token({"sub": str(officer.id), "username": officer.username, "role": officer.role})
+
+    # Token works initially
+    me_resp = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert me_resp.status_code == 200
+
+    # Deactivate officer in database
+    officer.is_active = False
+    await db_session.flush()
+
+    # The SAME previously issued token is now immediately rejected -> 403 Forbidden
+    me_resp_after = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert me_resp_after.status_code == 403
+    assert me_resp_after.json()["error"]["code"] == "PERMISSION_DENIED"
+
+
+@pytest.mark.asyncio
+async def test_immediate_role_change_enforcement(sec_env):
+    """Verify database role changes take effect immediately without waiting for token expiry."""
+    client = sec_env["client"]
+    officer = sec_env["officer"]
+    db_session = sec_env["db_session"]
+
+    # Generate token with original role
+    token = create_access_token({"sub": str(officer.id), "username": officer.username, "role": officer.role})
+
+    # Upload succeeds with REVENUE_OFFICER role
+    up1 = await client.post(
+        "/api/v1/documents",
+        files={"file": ("role_test.pdf", create_minimal_pdf(), "application/pdf")},
+        data={"document_type": "PATTA_CHITTA"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert up1.status_code == 201
+
+    # Downgrade officer role in database to REVIEWER
+    officer.role = "REVIEWER"
+    await db_session.flush()
+
+    # Attempt upload with SAME token -> 403 Forbidden because REVENUE_OFFICER permissions were revoked
+    up2 = await client.post(
+        "/api/v1/documents",
+        files={"file": ("role_test2.pdf", create_minimal_pdf(), "application/pdf")},
+        data={"document_type": "PATTA_CHITTA"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert up2.status_code == 403
+    assert up2.json()["error"]["code"] == "PERMISSION_DENIED"

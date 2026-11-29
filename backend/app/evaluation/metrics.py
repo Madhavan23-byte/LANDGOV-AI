@@ -12,7 +12,7 @@ References:
     - Information Extraction Precision/Recall Standards (MUC/CoNLL)
 """
 
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List, Optional, Set
 
 
 def levenshtein_distance(seq1: List[Any], seq2: List[Any]) -> int:
@@ -95,8 +95,8 @@ def compute_field_metrics(
         gt_val = ground_truth_fields.get(key, "").strip().lower()
 
         if key in ground_truth_fields and key in extracted_fields:
-            # Check match (exact or substring containment for complex legal entities)
-            if ext_val == gt_val or ext_val in gt_val or gt_val in ext_val:
+            # Check match (exact or non-empty substring containment for complex legal entities)
+            if ext_val and gt_val and (ext_val == gt_val or ext_val in gt_val or gt_val in ext_val):
                 match_status = "EXACT_OR_CONTAINED"
                 true_positives += 1
                 p, r, f1 = 1.0, 1.0, 1.0
@@ -155,24 +155,49 @@ def compute_human_review_metrics(
     total_fields: int,
     fields_corrected: int,
     unresolved_fields: int,
-    total_review_time_ms: float,
+    total_review_time_ms: float = 0.0,
+    unique_fields_corrected: Optional[int] = None,
+    spurious_fields_rejected: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Calculate human verification and review efficiency metrics."""
-    correction_rate = (
-        fields_corrected / total_fields if total_fields > 0 else 0.0
+    """Calculate human verification and review efficiency metrics.
+
+    Distinguishes unique field-level modification rate from total reviewer action burden index
+    (which aggregates both corrections of missing/mismatched values and rejections of spurious extractions).
+    Separates actual measurements from simulated/estimated review latency.
+    """
+    total_actions = fields_corrected
+    unique_corr = unique_fields_corrected if unique_fields_corrected is not None else min(fields_corrected, total_fields)
+    spurious_rej = spurious_fields_rejected if spurious_fields_rejected is not None else max(0, fields_corrected - unique_corr)
+
+    # Action burden index: total review actions (corrections + rejections) per target field
+    action_burden_index = (
+        total_actions / total_fields if total_fields > 0 else 0.0
+    )
+    # Unique field correction rate: proportion of unique document fields modified by reviewer (bounded in [0.0, 1.0])
+    unique_correction_rate = (
+        unique_corr / total_fields if total_fields > 0 else 0.0
     )
     unresolved_rate = (
         unresolved_fields / total_fields if total_fields > 0 else 0.0
     )
-    avg_field_review_time_ms = (
+    simulated_avg_time_ms = (
         total_review_time_ms / total_fields if total_fields > 0 else 0.0
     )
 
     return {
-        "correction_rate": round(correction_rate, 4),
-        "unresolved_rate": round(unresolved_rate, 4),
-        "avg_field_review_time_ms": round(avg_field_review_time_ms, 2),
-        "total_fields": total_fields,
-        "fields_corrected": fields_corrected,
+        # Renamed / unambiguous metrics
+        "review_action_burden_index": round(action_burden_index, 4),
+        "unique_field_correction_rate": round(unique_correction_rate, 4),
+        "total_review_actions": total_actions,
+        "unique_fields_corrected": unique_corr,
+        "spurious_fields_rejected": spurious_rej,
         "unresolved_fields": unresolved_fields,
+        "unresolved_rate": round(unresolved_rate, 4),
+        "simulated_total_review_time_ms": round(total_review_time_ms, 2),
+        "simulated_avg_field_review_time_ms": round(simulated_avg_time_ms, 2),
+        # Backward-compatible aliases
+        "correction_rate": round(action_burden_index, 4),
+        "avg_field_review_time_ms": round(simulated_avg_time_ms, 2),
+        "total_fields": total_fields,
+        "fields_corrected": total_actions,
     }

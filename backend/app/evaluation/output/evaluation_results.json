@@ -8,8 +8,8 @@
       "Tamil (Unicode)",
       "Devanagari (Hindi)"
     ],
-    "execution_duration_sec": 6.04,
-    "throughput_pages_per_sec": 0.83
+    "execution_duration_sec": 6.3,
+    "throughput_pages_per_sec": 0.79
   },
   "aggregate_performance": {
     "printed_documents": {
@@ -32,13 +32,13 @@
         "cer": 0.7396,
         "wer": 0.9194,
         "confidence": 89.53,
-        "latency_ms": 48.56
+        "latency_ms": 59.61
       },
       "enhanced_ocr": {
         "cer": 0.7396,
         "wer": 0.9194,
         "confidence": 89.53,
-        "latency_ms": 51.25,
+        "latency_ms": 50.63,
         "operations_applied": [
           "grayscale_conversion",
           "denoise(bilateral)",
@@ -60,54 +60,6 @@
         "false_negatives": 7,
         "total_fields": 8,
         "fields": {
-          "PATTA_NUMBER": {
-            "extracted": "Sundaram K",
-            "ground_truth": "8840",
-            "status": "MISMATCH",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "DISTRICT": {
-            "extracted": "Chengalpattu",
-            "ground_truth": "Kanchipuram",
-            "status": "MISMATCH",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "SURVEY_NUMBER": {
-            "extracted": "142",
-            "ground_truth": "512",
-            "status": "MISMATCH",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "VILLAGE": {
-            "extracted": "Sholinganallur",
-            "ground_truth": "Mambakkam",
-            "status": "MISMATCH",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "EXTENT": {
-            "extracted": "2",
-            "ground_truth": "2.15.5",
-            "status": "EXACT_OR_CONTAINED",
-            "precision": 1.0,
-            "recall": 1.0,
-            "f1": 1.0
-          },
-          "OWNER_NAME": {
-            "extracted": null,
-            "ground_truth": "Sundaramurthy Pillai",
-            "status": "MISSED_FIELD",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
           "SUBDIVISION": {
             "extracted": "5A",
             "ground_truth": "1A",
@@ -123,22 +75,92 @@
             "precision": 0.0,
             "recall": 0.0,
             "f1": 0.0
+          },
+          "SURVEY_NUMBER": {
+            "extracted": "142",
+            "ground_truth": "512",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "OWNER_NAME": {
+            "extracted": null,
+            "ground_truth": "Sundaramurthy Pillai",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "DISTRICT": {
+            "extracted": "Chengalpattu",
+            "ground_truth": "Kanchipuram",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "EXTENT": {
+            "extracted": "2",
+            "ground_truth": "2.15.5",
+            "status": "EXACT_OR_CONTAINED",
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "PATTA_NUMBER": {
+            "extracted": "Sundaram K",
+            "ground_truth": "8840",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "VILLAGE": {
+            "extracted": "Sholinganallur",
+            "ground_truth": "Mambakkam",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
           }
         }
       },
-      "human_review_telemetry": {
-        "correction_rate": 1.625,
+      "simulated_human_review_telemetry": {
+        "review_action_burden_index": 1.625,
+        "unique_field_correction_rate": 0.875,
+        "total_review_actions": 13,
+        "unique_fields_corrected": 7,
+        "spurious_fields_rejected": 6,
+        "unresolved_fields": 0,
         "unresolved_rate": 0.0,
+        "simulated_total_review_time_ms": 58500.0,
+        "simulated_avg_field_review_time_ms": 7312.5,
+        "correction_rate": 1.625,
         "avg_field_review_time_ms": 7312.5,
         "total_fields": 8,
-        "fields_corrected": 13,
-        "unresolved_fields": 0
+        "fields_corrected": 13
+      },
+      "human_review_telemetry": {
+        "review_action_burden_index": 1.625,
+        "unique_field_correction_rate": 0.875,
+        "total_review_actions": 13,
+        "unique_fields_corrected": 7,
+        "spurious_fields_rejected": 6,
+        "unresolved_fields": 0,
+        "unresolved_rate": 0.0,
+        "simulated_total_review_time_ms": 58500.0,
+        "simulated_avg_field_review_time_ms": 7312.5,
+        "correction_rate": 1.625,
+        "avg_field_review_time_ms": 7312.5,
+        "total_fields": 8,
+        "fields_corrected": 13
       },
       "latency": {
-        "decomposition_ms": 233.21,
-        "enhancement_ms": 867.91,
-        "ocr_ms": 51.25,
-        "total_pipeline_ms": 1200.93
+        "decomposition_ms": 254.1,
+        "enhancement_ms": 887.59,
+        "ocr_ms": 50.63,
+        "total_pipeline_ms": 1251.93
       }
     },
     {
@@ -150,13 +172,13 @@
         "cer": 0.8903,
         "wer": 1.0,
         "confidence": 89.0,
-        "latency_ms": 48.94
+        "latency_ms": 47.21
       },
       "enhanced_ocr": {
         "cer": 0.8903,
         "wer": 1.0,
         "confidence": 89.0,
-        "latency_ms": 45.79,
+        "latency_ms": 51.65,
         "operations_applied": [
           "grayscale_conversion",
           "denoise(bilateral)",
@@ -178,54 +200,6 @@
         "false_negatives": 8,
         "total_fields": 8,
         "fields": {
-          "PATTA_NUMBER": {
-            "extracted": null,
-            "ground_truth": "4521",
-            "status": "MISSED_FIELD",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "DISTRICT": {
-            "extracted": null,
-            "ground_truth": "Chengalpattu",
-            "status": "MISSED_FIELD",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "SURVEY_NUMBER": {
-            "extracted": null,
-            "ground_truth": "142",
-            "status": "MISSED_FIELD",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "VILLAGE": {
-            "extracted": null,
-            "ground_truth": "Selaiyur",
-            "status": "MISSED_FIELD",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "EXTENT": {
-            "extracted": null,
-            "ground_truth": "0.45.0",
-            "status": "MISSED_FIELD",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "OWNER_NAME": {
-            "extracted": null,
-            "ground_truth": "K. Senthil Nathan",
-            "status": "MISSED_FIELD",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
           "SUBDIVISION": {
             "extracted": null,
             "ground_truth": "2B",
@@ -241,22 +215,92 @@
             "precision": 0.0,
             "recall": 0.0,
             "f1": 0.0
+          },
+          "SURVEY_NUMBER": {
+            "extracted": null,
+            "ground_truth": "142",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "OWNER_NAME": {
+            "extracted": null,
+            "ground_truth": "K. Senthil Nathan",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "DISTRICT": {
+            "extracted": null,
+            "ground_truth": "Chengalpattu",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "EXTENT": {
+            "extracted": null,
+            "ground_truth": "0.45.0",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "PATTA_NUMBER": {
+            "extracted": null,
+            "ground_truth": "4521",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "VILLAGE": {
+            "extracted": null,
+            "ground_truth": "Selaiyur",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
           }
         }
       },
-      "human_review_telemetry": {
-        "correction_rate": 1.0,
+      "simulated_human_review_telemetry": {
+        "review_action_burden_index": 1.0,
+        "unique_field_correction_rate": 1.0,
+        "total_review_actions": 8,
+        "unique_fields_corrected": 8,
+        "spurious_fields_rejected": 0,
+        "unresolved_fields": 0,
         "unresolved_rate": 0.0,
+        "simulated_total_review_time_ms": 36000.0,
+        "simulated_avg_field_review_time_ms": 4500.0,
+        "correction_rate": 1.0,
         "avg_field_review_time_ms": 4500.0,
         "total_fields": 8,
-        "fields_corrected": 8,
-        "unresolved_fields": 0
+        "fields_corrected": 8
+      },
+      "human_review_telemetry": {
+        "review_action_burden_index": 1.0,
+        "unique_field_correction_rate": 1.0,
+        "total_review_actions": 8,
+        "unique_fields_corrected": 8,
+        "spurious_fields_rejected": 0,
+        "unresolved_fields": 0,
+        "unresolved_rate": 0.0,
+        "simulated_total_review_time_ms": 36000.0,
+        "simulated_avg_field_review_time_ms": 4500.0,
+        "correction_rate": 1.0,
+        "avg_field_review_time_ms": 4500.0,
+        "total_fields": 8,
+        "fields_corrected": 8
       },
       "latency": {
-        "decomposition_ms": 198.31,
-        "enhancement_ms": 803.0,
-        "ocr_ms": 45.79,
-        "total_pipeline_ms": 1096.04
+        "decomposition_ms": 234.28,
+        "enhancement_ms": 823.74,
+        "ocr_ms": 51.65,
+        "total_pipeline_ms": 1156.88
       }
     },
     {
@@ -268,13 +312,13 @@
         "cer": 0.8869,
         "wer": 1.0,
         "confidence": 88.03,
-        "latency_ms": 49.5
+        "latency_ms": 49.02
       },
       "enhanced_ocr": {
         "cer": 0.8869,
         "wer": 1.0,
         "confidence": 88.03,
-        "latency_ms": 51.23,
+        "latency_ms": 48.31,
         "operations_applied": [
           "grayscale_conversion",
           "denoise(bilateral)",
@@ -296,54 +340,6 @@
         "false_negatives": 8,
         "total_fields": 8,
         "fields": {
-          "PATTA_NUMBER": {
-            "extracted": null,
-            "ground_truth": "312",
-            "status": "MISSED_FIELD",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "DISTRICT": {
-            "extracted": null,
-            "ground_truth": "Varanasi",
-            "status": "MISSED_FIELD",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "SURVEY_NUMBER": {
-            "extracted": null,
-            "ground_truth": "782",
-            "status": "MISSED_FIELD",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "VILLAGE": {
-            "extracted": null,
-            "ground_truth": "Babatpur",
-            "status": "MISSED_FIELD",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "EXTENT": {
-            "extracted": null,
-            "ground_truth": "1.250",
-            "status": "MISSED_FIELD",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "OWNER_NAME": {
-            "extracted": null,
-            "ground_truth": "Ram Kumar Sharma",
-            "status": "MISSED_FIELD",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
           "SUBDIVISION": {
             "extracted": null,
             "ground_truth": "1",
@@ -359,22 +355,92 @@
             "precision": 0.0,
             "recall": 0.0,
             "f1": 0.0
+          },
+          "SURVEY_NUMBER": {
+            "extracted": null,
+            "ground_truth": "782",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "OWNER_NAME": {
+            "extracted": null,
+            "ground_truth": "Ram Kumar Sharma",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "DISTRICT": {
+            "extracted": null,
+            "ground_truth": "Varanasi",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "EXTENT": {
+            "extracted": null,
+            "ground_truth": "1.250",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "PATTA_NUMBER": {
+            "extracted": null,
+            "ground_truth": "312",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "VILLAGE": {
+            "extracted": null,
+            "ground_truth": "Babatpur",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
           }
         }
       },
-      "human_review_telemetry": {
-        "correction_rate": 1.0,
+      "simulated_human_review_telemetry": {
+        "review_action_burden_index": 1.0,
+        "unique_field_correction_rate": 1.0,
+        "total_review_actions": 8,
+        "unique_fields_corrected": 8,
+        "spurious_fields_rejected": 0,
+        "unresolved_fields": 0,
         "unresolved_rate": 0.0,
+        "simulated_total_review_time_ms": 36000.0,
+        "simulated_avg_field_review_time_ms": 4500.0,
+        "correction_rate": 1.0,
         "avg_field_review_time_ms": 4500.0,
         "total_fields": 8,
-        "fields_corrected": 8,
-        "unresolved_fields": 0
+        "fields_corrected": 8
+      },
+      "human_review_telemetry": {
+        "review_action_burden_index": 1.0,
+        "unique_field_correction_rate": 1.0,
+        "total_review_actions": 8,
+        "unique_fields_corrected": 8,
+        "spurious_fields_rejected": 0,
+        "unresolved_fields": 0,
+        "unresolved_rate": 0.0,
+        "simulated_total_review_time_ms": 36000.0,
+        "simulated_avg_field_review_time_ms": 4500.0,
+        "correction_rate": 1.0,
+        "avg_field_review_time_ms": 4500.0,
+        "total_fields": 8,
+        "fields_corrected": 8
       },
       "latency": {
-        "decomposition_ms": 213.12,
-        "enhancement_ms": 809.65,
-        "ocr_ms": 51.23,
-        "total_pipeline_ms": 1123.5
+        "decomposition_ms": 207.79,
+        "enhancement_ms": 802.62,
+        "ocr_ms": 48.31,
+        "total_pipeline_ms": 1107.73
       }
     },
     {
@@ -386,13 +452,13 @@
         "cer": 0.8924,
         "wer": 1.0588,
         "confidence": 89.53,
-        "latency_ms": 44.76
+        "latency_ms": 47.43
       },
       "enhanced_ocr": {
         "cer": 0.8924,
         "wer": 1.0588,
         "confidence": 89.53,
-        "latency_ms": 46.99,
+        "latency_ms": 50.5,
         "operations_applied": [
           "grayscale_conversion",
           "denoise(bilateral)",
@@ -414,54 +480,6 @@
         "false_negatives": 8,
         "total_fields": 8,
         "fields": {
-          "PATTA_NUMBER": {
-            "extracted": "Sundaram K",
-            "ground_truth": "1102",
-            "status": "MISMATCH",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "DISTRICT": {
-            "extracted": "Chengalpattu",
-            "ground_truth": "Salem",
-            "status": "MISMATCH",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "SURVEY_NUMBER": {
-            "extracted": "142",
-            "ground_truth": "204",
-            "status": "MISMATCH",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "VILLAGE": {
-            "extracted": "Sholinganallur",
-            "ground_truth": "Thalaivasal",
-            "status": "MISMATCH",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "EXTENT": {
-            "extracted": "2",
-            "ground_truth": "3.50.0",
-            "status": "MISMATCH",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "OWNER_NAME": {
-            "extracted": null,
-            "ground_truth": "Muthusamy Gounder",
-            "status": "MISSED_FIELD",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
           "SUBDIVISION": {
             "extracted": "5A",
             "ground_truth": "3",
@@ -477,22 +495,92 @@
             "precision": 0.0,
             "recall": 0.0,
             "f1": 0.0
+          },
+          "SURVEY_NUMBER": {
+            "extracted": "142",
+            "ground_truth": "204",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "OWNER_NAME": {
+            "extracted": null,
+            "ground_truth": "Muthusamy Gounder",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "DISTRICT": {
+            "extracted": "Chengalpattu",
+            "ground_truth": "Salem",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "EXTENT": {
+            "extracted": "2",
+            "ground_truth": "3.50.0",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "PATTA_NUMBER": {
+            "extracted": "Sundaram K",
+            "ground_truth": "1102",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "VILLAGE": {
+            "extracted": "Sholinganallur",
+            "ground_truth": "Thalaivasal",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
           }
         }
       },
-      "human_review_telemetry": {
-        "correction_rate": 1.875,
+      "simulated_human_review_telemetry": {
+        "review_action_burden_index": 1.875,
+        "unique_field_correction_rate": 1.0,
+        "total_review_actions": 15,
+        "unique_fields_corrected": 8,
+        "spurious_fields_rejected": 7,
+        "unresolved_fields": 0,
         "unresolved_rate": 0.0,
+        "simulated_total_review_time_ms": 67500.0,
+        "simulated_avg_field_review_time_ms": 8437.5,
+        "correction_rate": 1.875,
         "avg_field_review_time_ms": 8437.5,
         "total_fields": 8,
-        "fields_corrected": 15,
-        "unresolved_fields": 0
+        "fields_corrected": 15
+      },
+      "human_review_telemetry": {
+        "review_action_burden_index": 1.875,
+        "unique_field_correction_rate": 1.0,
+        "total_review_actions": 15,
+        "unique_fields_corrected": 8,
+        "spurious_fields_rejected": 7,
+        "unresolved_fields": 0,
+        "unresolved_rate": 0.0,
+        "simulated_total_review_time_ms": 67500.0,
+        "simulated_avg_field_review_time_ms": 8437.5,
+        "correction_rate": 1.875,
+        "avg_field_review_time_ms": 8437.5,
+        "total_fields": 8,
+        "fields_corrected": 15
       },
       "latency": {
-        "decomposition_ms": 230.25,
-        "enhancement_ms": 781.96,
-        "ocr_ms": 46.99,
-        "total_pipeline_ms": 1103.97
+        "decomposition_ms": 220.39,
+        "enhancement_ms": 842.9,
+        "ocr_ms": 50.5,
+        "total_pipeline_ms": 1161.23
       }
     },
     {
@@ -504,13 +592,13 @@
         "cer": 1.1256,
         "wer": 1.3793,
         "confidence": 89.53,
-        "latency_ms": 45.43
+        "latency_ms": 56.47
       },
       "enhanced_ocr": {
         "cer": 1.1256,
         "wer": 1.3793,
         "confidence": 89.53,
-        "latency_ms": 46.38,
+        "latency_ms": 48.77,
         "operations_applied": [
           "deskew(0.42 deg)",
           "grayscale_conversion",
@@ -533,46 +621,6 @@
         "false_negatives": 2,
         "total_fields": 7,
         "fields": {
-          "PATTA_NUMBER": {
-            "extracted": "Sundaram K",
-            "ground_truth": "501",
-            "status": "MISMATCH",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "DISTRICT": {
-            "extracted": "Chengalpattu",
-            "ground_truth": null,
-            "status": "SPURIOUS_EXTRACTION",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "SURVEY_NUMBER": {
-            "extracted": "142",
-            "ground_truth": "99",
-            "status": "MISMATCH",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "VILLAGE": {
-            "extracted": "Sholinganallur",
-            "ground_truth": null,
-            "status": "SPURIOUS_EXTRACTION",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
-          "EXTENT": {
-            "extracted": "2",
-            "ground_truth": null,
-            "status": "SPURIOUS_EXTRACTION",
-            "precision": 0.0,
-            "recall": 0.0,
-            "f1": 0.0
-          },
           "SUBDIVISION": {
             "extracted": "5A",
             "ground_truth": null,
@@ -588,22 +636,84 @@
             "precision": 0.0,
             "recall": 0.0,
             "f1": 0.0
+          },
+          "SURVEY_NUMBER": {
+            "extracted": "142",
+            "ground_truth": "99",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "DISTRICT": {
+            "extracted": "Chengalpattu",
+            "ground_truth": null,
+            "status": "SPURIOUS_EXTRACTION",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "EXTENT": {
+            "extracted": "2",
+            "ground_truth": null,
+            "status": "SPURIOUS_EXTRACTION",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "PATTA_NUMBER": {
+            "extracted": "Sundaram K",
+            "ground_truth": "501",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "VILLAGE": {
+            "extracted": "Sholinganallur",
+            "ground_truth": null,
+            "status": "SPURIOUS_EXTRACTION",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
           }
         }
       },
-      "human_review_telemetry": {
-        "correction_rate": 1.2857,
+      "simulated_human_review_telemetry": {
+        "review_action_burden_index": 1.2857,
+        "unique_field_correction_rate": 0.2857,
+        "total_review_actions": 9,
+        "unique_fields_corrected": 2,
+        "spurious_fields_rejected": 7,
+        "unresolved_fields": 1,
         "unresolved_rate": 0.1429,
+        "simulated_total_review_time_ms": 40500.0,
+        "simulated_avg_field_review_time_ms": 5785.71,
+        "correction_rate": 1.2857,
         "avg_field_review_time_ms": 5785.71,
         "total_fields": 7,
-        "fields_corrected": 9,
-        "unresolved_fields": 1
+        "fields_corrected": 9
+      },
+      "human_review_telemetry": {
+        "review_action_burden_index": 1.2857,
+        "unique_field_correction_rate": 0.2857,
+        "total_review_actions": 9,
+        "unique_fields_corrected": 2,
+        "spurious_fields_rejected": 7,
+        "unresolved_fields": 1,
+        "unresolved_rate": 0.1429,
+        "simulated_total_review_time_ms": 40500.0,
+        "simulated_avg_field_review_time_ms": 5785.71,
+        "correction_rate": 1.2857,
+        "avg_field_review_time_ms": 5785.71,
+        "total_fields": 7,
+        "fields_corrected": 9
       },
       "latency": {
-        "decomposition_ms": 199.5,
-        "enhancement_ms": 876.67,
-        "ocr_ms": 46.38,
-        "total_pipeline_ms": 1167.97
+        "decomposition_ms": 220.48,
+        "enhancement_ms": 927.25,
+        "ocr_ms": 48.77,
+        "total_pipeline_ms": 1252.98
       }
     }
   ]

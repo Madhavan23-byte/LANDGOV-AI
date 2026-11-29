@@ -10,7 +10,9 @@ References:
 """
 
 import logging
-from typing import List
+import os
+import secrets
+from typing import Dict, List
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,12 +23,11 @@ from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
-# Default institutional users representing each core role
+# Default institutional users representing each core role (no hardcoded passwords)
 DEFAULT_USERS: List[dict] = [
     {
         "username": "admin",
         "email": "admin@landgov.internal",
-        "plain_password": "Admin@LandGov2026!",
         "full_name": "LandGov System Administrator",
         "role": "ADMIN",
         "department": "Land Governance & Administration",
@@ -34,7 +35,6 @@ DEFAULT_USERS: List[dict] = [
     {
         "username": "revenue_officer",
         "email": "officer@landgov.internal",
-        "plain_password": "Officer@LandGov2026!",
         "full_name": "Senior Revenue Officer Tahsildar",
         "role": "REVENUE_OFFICER",
         "department": "Taluk Revenue Administration",
@@ -42,7 +42,6 @@ DEFAULT_USERS: List[dict] = [
     {
         "username": "reviewer",
         "email": "reviewer@landgov.internal",
-        "plain_password": "Reviewer@LandGov2026!",
         "full_name": "Verification Officer Raman",
         "role": "REVIEWER",
         "department": "Revenue Verification Wing",
@@ -50,7 +49,6 @@ DEFAULT_USERS: List[dict] = [
     {
         "username": "auditor",
         "email": "auditor@landgov.internal",
-        "plain_password": "Auditor@LandGov2026!",
         "full_name": "Statutory Auditor Sharma",
         "role": "AUDITOR",
         "department": "Comptroller & Auditor General",
@@ -90,8 +88,14 @@ async def check_database_connection(session: AsyncSession) -> bool:
     return value == 1
 
 
-async def seed_initial_data(session: AsyncSession) -> None:
-    """Seed initial default document sources and system admin user."""
+async def seed_initial_data(session: AsyncSession) -> Dict[str, str]:
+    """Seed initial default document sources and institutional accounts.
+
+    Generates cryptographically random initial credentials and enforces mandatory password change.
+    Never exposes initial credentials in logs. Returns in-memory mapping of generated credentials.
+    """
+    generated_credentials: Dict[str, str] = {}
+
     # 1. Seed document sources
     for src in DEFAULT_SOURCES:
         stmt = select(DocumentSource).where(
@@ -103,12 +107,14 @@ async def seed_initial_data(session: AsyncSession) -> None:
             session.add(source)
             logger.info("Seeded document source: %s", src["source_name"])
 
-    # 2. Seed default institutional accounts
+    # 2. Seed default institutional accounts with secure random initial credentials
     for u_spec in DEFAULT_USERS:
         stmt = select(User).where(User.username == u_spec["username"])
         existing_u = (await session.execute(stmt)).scalars().first()
         if not existing_u:
-            hashed_pw = hash_password(u_spec["plain_password"])
+            env_var_name = f"INITIAL_{u_spec['role']}_PASSWORD"
+            initial_pw = os.getenv(env_var_name) or secrets.token_urlsafe(20)
+            hashed_pw = hash_password(initial_pw)
             user_obj = User(
                 username=u_spec["username"],
                 email=u_spec["email"],
@@ -117,11 +123,24 @@ async def seed_initial_data(session: AsyncSession) -> None:
                 role=u_spec["role"],
                 department=u_spec["department"],
                 is_active=True,
+                must_change_password=True,
             )
             session.add(user_obj)
-            logger.info("Seeded institutional user: %s (role: %s)", u_spec["username"], u_spec["role"])
+            generated_credentials[u_spec["username"]] = initial_pw
+            logger.info(
+                "Provisioned institutional account: %s (role: %s, must_change_password=True)",
+                u_spec["username"],
+                u_spec["role"],
+            )
         elif existing_u.hashed_password in ("placeholder_hash_pending_auth", "bcrypt_placeholder_admin"):
-            existing_u.hashed_password = hash_password(u_spec["plain_password"])
-            logger.info("Updated password hash for institutional user: %s", u_spec["username"])
+            initial_pw = secrets.token_urlsafe(20)
+            existing_u.hashed_password = hash_password(initial_pw)
+            existing_u.must_change_password = True
+            generated_credentials[u_spec["username"]] = initial_pw
+            logger.info(
+                "Upgraded legacy hash for institutional account: %s (must_change_password=True)",
+                u_spec["username"],
+            )
 
     await session.flush()
+    return generated_credentials

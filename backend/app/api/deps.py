@@ -42,6 +42,29 @@ def get_storage_service() -> StorageService:
     return _storage_service
 
 
+def _check_user_access(user: User, request: Request) -> User:
+    """Enforce account active status and forced initial password rotation."""
+    if not user.is_active:
+        raise PermissionDeniedError(
+            role=user.role,
+            action="access_endpoint",
+            message="User account is deactivated. Contact system administrator.",
+        )
+    if user.must_change_password:
+        allowed_prefixes = (
+            "/api/v1/auth/change-password",
+            "/api/v1/auth/me",
+            "/api/v1/auth/refresh",
+        )
+        if not any(request.url.path.startswith(prefix) for prefix in allowed_prefixes):
+            raise PermissionDeniedError(
+                role=user.role,
+                action="normal_account_use",
+                message="Password change is required before normal system use. Please call /api/v1/auth/change-password.",
+            )
+    return user
+
+
 async def get_current_user(
     request: Request,
     db: AsyncSession = Depends(get_db_session),
@@ -78,9 +101,9 @@ async def get_current_user(
         try:
             target_id = uuid.UUID(user_id_str)
             user = await user_repo.get_by_id(target_id)
-            if not user or not user.is_active:
+            if not user:
                 raise AuthenticationRequiredError("User account not found or deactivated.")
-            return user
+            return _check_user_access(user, request)
         except ValueError as exc:
             raise AuthenticationRequiredError("Invalid subject UUID in token.") from exc
 
@@ -96,14 +119,14 @@ async def get_current_user(
             target_id = uuid.UUID(x_user_id)
             user = await user_repo.get_by_id(target_id)
             if user:
-                return user
+                return _check_user_access(user, request)
         except ValueError:
             pass
 
     # Fallback to seeded default administrator in test environment
     admin_user = await user_repo.get_by_username("admin")
     if admin_user:
-        return admin_user
+        return _check_user_access(admin_user, request)
 
     # If no users exist in test database, provision fallback
     fallback_admin = User(

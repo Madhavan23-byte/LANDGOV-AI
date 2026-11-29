@@ -29,6 +29,8 @@ def test_custom_valid_settings():
     settings = Settings(
         APP_NAME="LandGov Custom",
         APP_ENV="production",
+        SECRET_KEY="production-secure-key-32-characters-minimum-for-hs256!",
+        ALLOW_INSECURE_TEST_FALLBACK=False,
         DEBUG=False,
         LOG_LEVEL="WARNING",
         MAX_UPLOAD_SIZE_MB=100,
@@ -38,6 +40,47 @@ def test_custom_valid_settings():
     assert settings.DEBUG is False
     assert settings.LOG_LEVEL == "WARNING"
     assert settings.MAX_UPLOAD_SIZE_MB == 100
+    assert settings.ALLOW_INSECURE_TEST_FALLBACK is False
+
+
+def test_production_rejects_default_or_weak_secret_key():
+    """Verify that production rejects default or short fallback secret keys."""
+    # 1. Default development key rejected
+    with pytest.raises(ValidationError) as exc:
+        Settings(
+            APP_ENV="production",
+            ALLOW_INSECURE_TEST_FALLBACK=False,
+        )
+    assert "Insecure SECRET_KEY" in str(exc.value)
+
+    # 2. Too short key (< 32 chars) rejected
+    with pytest.raises(ValidationError) as exc:
+        Settings(
+            APP_ENV="production",
+            SECRET_KEY="short-secret-key",
+            ALLOW_INSECURE_TEST_FALLBACK=False,
+        )
+    assert "Weak SECRET_KEY" in str(exc.value)
+
+    # 3. Development fallback secret rejected in staging
+    with pytest.raises(ValidationError) as exc:
+        Settings(
+            APP_ENV="staging",
+            SECRET_KEY="landgov-ai-super-secret-key-change-in-production-2026",
+            ALLOW_INSECURE_TEST_FALLBACK=False,
+        )
+    assert "Insecure SECRET_KEY" in str(exc.value)
+
+
+def test_production_rejects_insecure_fallback_flag():
+    """Verify that production rejects ALLOW_INSECURE_TEST_FALLBACK = True."""
+    with pytest.raises(ValidationError) as exc:
+        Settings(
+            APP_ENV="production",
+            SECRET_KEY="production-secure-key-32-characters-minimum-for-hs256!",
+            ALLOW_INSECURE_TEST_FALLBACK=True,
+        )
+    assert "ALLOW_INSECURE_TEST_FALLBACK must be False in production" in str(exc.value)
 
 
 def test_invalid_app_env_rejected():

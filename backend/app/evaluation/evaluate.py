@@ -137,15 +137,19 @@ def run_benchmark_evaluation(output_dir: Path) -> Dict[str, Any]:
         field_metrics = compute_field_metrics(extracted_fields, gt_fields)
 
         # 6. Human Review Simulation
-        # Any field that does not exactly match GT requires reviewer correction
-        fields_needing_correction = (
-            field_metrics["false_positives"] + field_metrics["false_negatives"]
+        # Separate unique target field modifications from spurious field rejections
+        unique_fields_needing_correction = field_metrics["false_negatives"]
+        spurious_fields_needing_rejection = field_metrics["false_positives"]
+        total_review_actions = (
+            unique_fields_needing_correction + spurious_fields_needing_rejection
         )
         review_metrics = compute_human_review_metrics(
             total_fields=field_metrics["total_fields"],
-            fields_corrected=fields_needing_correction,
+            fields_corrected=total_review_actions,
+            unique_fields_corrected=unique_fields_needing_correction,
+            spurious_fields_rejected=spurious_fields_needing_rejection,
             unresolved_fields=1 if sample["category"] == "HANDWRITTEN_FIELD_NOTES" else 0,
-            total_review_time_ms=fields_needing_correction * 4500.0,  # avg 4.5s per correction
+            total_review_time_ms=total_review_actions * 4500.0,  # Simulated 4.5s per action benchmark
         )
 
         total_sample_latency_ms = (
@@ -179,6 +183,7 @@ def run_benchmark_evaluation(output_dir: Path) -> Dict[str, Any]:
                 "enhanced_is_better_or_equal": enh_cer <= raw_cer,
             },
             "extraction": field_metrics,
+            "simulated_human_review_telemetry": review_metrics,
             "human_review_telemetry": review_metrics,
             "latency": {
                 "decomposition_ms": round(decomp_time_ms, 2),

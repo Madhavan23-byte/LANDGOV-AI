@@ -33,22 +33,23 @@ This document provides a transparent, candid appraisal of the architectural boun
 
 ---
 
-## 3. Operational Security Residual Risks
+## 3. Operational Security Hardening & Residual Boundaries
 
-As audited in the Phase 11 supplementary validation, the following operational security risks are documented with compensating controls:
+As hardened and verified during the Phase 11 final remediation, all primary operational security vulnerabilities have been resolved in application code, with explicit architectural boundaries documented:
 
-1. **Application-Level Login Rate Limiting (VULN-11-008)**:
-   - *Residual Risk*: No rate limiting in FastAPI application layer.
-   - *Compensating Control*: Production deployments must enforce ingress rate limiting (Nginx `limit_req_zone` or Cloudflare WAF) limiting login attempts to 5 requests/minute per IP.
-2. **Static Default Secret Key (VULN-11-009)**:
-   - *Residual Risk*: Default fallback `SECRET_KEY` present in source code.
-   - *Compensating Control*: Mandatory environment variable override in staging and production (`APP_ENV=production` warns or aborts if default key is used).
-3. **Stateless Token Revocation Window (VULN-11-010)**:
-   - *Residual Risk*: Tokens cannot be revoked mid-flight before their 120-minute expiry without a centralized denylist.
-   - *Compensating Control*: `get_current_user` performs live database lookups on every request, immediately rejecting deactivated accounts or honoring role changes in real time.
-4. **Seeded Institutional Accounts (VULN-11-011)**:
-   - *Residual Risk*: Predictable default passwords in `init_db.py`.
-   - *Compensating Control*: Mandatory initial password change (`must_change_password: True`) and secret vault rotation prior to public deployment.
+1. **Application-Level Login Rate Limiting (VULN-11-008 — RESOLVED)**:
+   - *Implementation*: In-memory thread-safe `LoginRateLimiter` (`app.core.rate_limiter`) enforces dual keying on client IP and attempted username.
+   - *Policy*: 5 failed attempts within 300 seconds triggers HTTP 429 `RateLimitExceededError` with `Retry-After` header. Successful login clears failures immediately.
+   - *Residual Boundary*: Multi-instance horizontal scaling in production will benefit from shared Redis token buckets (scheduled for Module 2) to complement the in-memory limiter.
+2. **Static Default Secret Key (VULN-11-009 — RESOLVED)**:
+   - *Implementation*: Pydantic startup validator in `app.core.config` unconditionally halts application startup (`ValueError`) in `production` and `staging` if `SECRET_KEY` is missing, shorter than 32 characters, or set to a development fallback.
+   - *Policy*: Eliminates the risk of running staging/production with default signing keys.
+3. **Stateless Token Revocation Window (VULN-11-010 — RESOLVED WITH DOCUMENTED BOUNDARY)**:
+   - *Architectural Boundary*: Pure stateless HS256 JWT tokens cannot be revoked individually mid-flight prior to their 120-minute expiration without a distributed denylist (e.g. Redis).
+   - *Compensating Controls*: Every request performs a live database lookup (`UserRepository.get_by_id`) and executes `_check_user_access`. Account deactivation (`is_active = False`) and role modifications take effect immediately on the very next HTTP request. Accounts with `must_change_password = True` are restricted from calling business endpoints.
+4. **Seeded Institutional Accounts (VULN-11-011 — RESOLVED)**:
+   - *Implementation*: Removed all predictable passwords from source code, database seeds, logs, and frontend. `init_db.py` generates independent 20-character cryptographically secure passwords via `secrets.token_urlsafe(20)` (or environment overrides `INITIAL_<ROLE>_PASSWORD`).
+   - *Policy*: All seeded institutional accounts are flagged with `must_change_password = True`, strictly forcing password change via `POST /api/v1/auth/change-password` before any normal endpoints can be accessed.
 
 ---
 

@@ -32,17 +32,21 @@ docs/phase-11/
   - `AUDITOR`: Read-only audit access and master integrity verification; forbidden from document upload (HTTP 403), review modifications (HTTP 403), and tag manipulation (HTTP 403).
 - **Identity Spoofing Defense**: Eliminated `uploaded_by_user_id` parameter forging; uploader identity is strictly bound to the authenticated JWT actor.
 - **Path Traversal & Storage Escapes**: Verified filename sanitization (`sanitize_filename`) and storage boundary confinement (`resolve_file_path`) preventing directory traversal attacks.
-- **Supplementary Security Controls Verified**: Inspected login rate limiting, secret configuration, token expiry, refresh/revocation, live role updates, and account deactivation efficacy.
+- **Residual Security Findings Remediated**:
+  - Implemented thread-safe `LoginRateLimiter` (`app.core.rate_limiter`) with dual IP/username keying (5 attempts, 300s lockout, HTTP 429).
+  - Hardened startup configuration validation rejecting missing/weak/default secrets in staging/production.
+  - Eliminated predictable default credentials; seeded accounts use independent `token_urlsafe(20)` credentials with forced password rotation (`must_change_password = True`) via `POST /api/v1/auth/change-password`.
+  - Live database checks on every request immediately enforce account deactivations, forced password rotations, and role downgrades.
 
 ### B. Comprehensive Quality Gates & Test Suites
-- **Backend Test Suite**: **180 passed in 67.85s (100% pass rate)** across 22 test modules.
-- **New Security Suite (`test_security_audit.py`)**: 10 tests verifying JWT validation, token tampering, expired token rejection, RBAC restrictions, and path traversal defense.
-- **New E2E Pipeline Suite (`test_e2e_pipeline.py`)**: Validates complete 8-step lifecycle:
+- **Backend Test Suite**: **190 passed in 73.17s (100% pass rate)** across 22 test modules.
+- **Security Audit Suite (`test_security_audit.py`)**: 15 tests verifying JWT validation, token tampering, expired token rejection, RBAC restrictions, path traversal defense, login rate limiting, forced password rotation lifecycle, and live account deactivation.
+- **E2E Pipeline Suite (`test_e2e_pipeline.py`)**: Validates complete 8-step lifecycle:
   `Upload → Decompose → OpenCV Enhance → Tesseract OCR → Extraction → Reviewer Patch → Revenue Officer Sign-Off → Verified Search → Bit Preservation Check`.
-- **Frontend Test Suite (Vitest)**: **7 / 7 tests passed (4.89s)**.
-- **Frontend Production Build**: Built in 4.30s with zero errors (`dist/assets/index-DBFocQ8G.js` 256.53 kB).
+- **Frontend Test Suite (Vitest)**: **7 / 7 tests passed** across 6 test files.
+- **Frontend Production Build**: Vite production build succeeded with zero errors (`dist/assets/index-CxxUfbK9.js` 256.28 kB).
 - **Code Quality**: Zero errors across `ruff check app tests`.
-- **Database Migrations**: Verified at Alembic head (`e7b3910c5a21`).
+- **Database Migrations**: Verified at Alembic head (`8f2c3a1b4d5e`).
 
 ### C. Research Evaluation Framework & Reconciled Metrics
 - **Reproducible Corpus**: 5 synthetic benchmark land records representing English statutory gazettes, Tamil Nadu Patta Passbooks, Uttar Pradesh Khatauni/RORs, degraded historical scans, and field notes.

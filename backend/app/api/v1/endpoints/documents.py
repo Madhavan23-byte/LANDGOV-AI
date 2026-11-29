@@ -284,6 +284,7 @@ async def list_documents(
         None, alias="status", description="Filter by processing status"
     ),
     sha256: Optional[str] = Query(None, description="Filter by exact SHA-256 checksum"),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> DocumentListResponse:
     """List documents with pagination and filters."""

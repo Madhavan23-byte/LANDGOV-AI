@@ -274,6 +274,25 @@ class InvalidCredentialsError(LandGovError):
         )
 
 
+class RateLimitExceededError(LandGovError):
+    """Raised when an actor or client IP exceeds allowable login attempt thresholds."""
+
+    def __init__(
+        self,
+        retry_after: int = 60,
+        message: Optional[str] = None,
+    ) -> None:
+        super().__init__(
+            code="RATE_LIMIT_EXCEEDED",
+            message=message
+            or f"Too many failed login attempts. Please try again in {retry_after} seconds.",
+            status_code=429,
+            details={"retry_after_seconds": retry_after},
+        )
+        self.retry_after = retry_after
+        self.headers = {"Retry-After": str(retry_after)}
+
+
 class PermissionDeniedError(LandGovError):
     """Raised when an actor lacks sufficient role privileges for a review or admin action."""
 
@@ -344,21 +363,12 @@ def _build_error_response(
     message: str,
     status_code: int,
     details: Optional[Dict[str, Any]] = None,
+    headers: Optional[Dict[str, str]] = None,
 ) -> JSONResponse:
-    """Build a standardised error JSON response.
-
-    Follows the error schema from Phase 0 API specification:
-    {
-        "error": {
-            "code": "...",
-            "message": "...",
-            "details": {},
-            "timestamp": "ISO-8601"
-        }
-    }
-    """
+    """Build a standardised error JSON response."""
     return JSONResponse(
         status_code=status_code,
+        headers=headers,
         content={
             "error": {
                 "code": code,
@@ -397,6 +407,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             message=exc.message,
             status_code=exc.status_code,
             details=exc.details,
+            headers=getattr(exc, "headers", None),
         )
 
     @app.exception_handler(StarletteHTTPException)

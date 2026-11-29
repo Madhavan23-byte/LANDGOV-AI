@@ -75,16 +75,6 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
             logger.warning("Error verifying PBKDF2 password hash: %s", e)
             return False
 
-    # In development/testing environments, permit legacy placeholder hashes if exact match
-    settings = get_settings()
-    if settings.APP_ENV in ("development", "testing"):
-        return plain_password == hashed_password or plain_password in (
-            "Admin@LandGov2026!",
-            "Officer@LandGov2026!",
-            "Reviewer@LandGov2026!",
-            "Auditor@LandGov2026!",
-        )
-
     return False
 
 

@@ -45,6 +45,70 @@ def test_cer_and_wer_metrics():
     assert compute_wer(hyp_word_sub, ref) == 0.25
 
 
+def test_cer_wer_independent_calculations():
+    """Audit CER and WER against independently calculated mathematical test cases."""
+    # 1. CER exact calculations
+    # Reference: "LAND REVENUE" (12 characters)
+    ref = "LAND REVENUE"
+    assert compute_cer("LAND REVENUE", ref) == 0.0
+    # 2 deletions ("LAND REVEN" missing "UE") -> 2 / 12 = 0.1667
+    assert round(compute_cer("LAND REVEN", ref), 4) == 0.1667
+    # 3 deletions ("LAND REVE" missing "NUE") -> 3 / 12 = 0.2500
+    assert round(compute_cer("LAND REVE", ref), 4) == 0.2500
+    # 1 insertion ("LAND REVENUES") -> 1 / 12 = 0.0833
+    assert round(compute_cer("LAND REVENUES", ref), 4) == 0.0833
+    # 1 substitution ("LANE REVENUE") -> 1 / 12 = 0.0833
+    assert round(compute_cer("LANE REVENUE", ref), 4) == 0.0833
+
+    # 2. WER exact calculations
+    # Reference: 3 words
+    ref_words = "PATTA CHITTA EXTRACT"
+    # Exact match
+    assert compute_wer("PATTA CHITTA EXTRACT", ref_words) == 0.0
+    # 1 substitution ("PASSBOOK" for "CHITTA") -> 1 / 3 = 0.3333
+    assert round(compute_wer("PATTA PASSBOOK EXTRACT", ref_words), 4) == 0.3333
+    # 1 deletion (omitted "EXTRACT") -> 1 / 3 = 0.3333
+    assert round(compute_wer("PATTA CHITTA", ref_words), 4) == 0.3333
+    # 1 insertion (added "GOVERNMENT") -> 1 / 3 = 0.3333
+    assert round(compute_wer("GOVERNMENT PATTA CHITTA EXTRACT", ref_words), 4) == 0.3333
+
+
+def test_field_metrics_empty_extraction_does_not_containment_match():
+    """Audit structured extraction: verify empty extraction cannot trigger containment match."""
+    gt = {"DISTRICT": "Chengalpattu", "VILLAGE": "Selaiyur"}
+    extracted = {"DISTRICT": "", "VILLAGE": "Selaiyur"}
+
+    metrics = compute_field_metrics(extracted, gt)
+    # DISTRICT is empty -> must be MISMATCH/MISSED, NOT True Positive
+    assert metrics["true_positives"] == 1  # Only VILLAGE matches
+    assert metrics["false_positives"] == 1
+    assert metrics["false_negatives"] == 1
+    assert metrics["precision"] == 0.5
+    assert metrics["recall"] == 0.5
+    assert metrics["f1"] == 0.5
+
+
+def test_human_review_metrics_clarified_action_burden():
+    """Audit review metrics: verify distinction between unique field modifications and action burden index."""
+    metrics = compute_human_review_metrics(
+        total_fields=8,
+        fields_corrected=13,
+        unique_fields_corrected=7,
+        spurious_fields_rejected=6,
+        unresolved_fields=0,
+        total_review_time_ms=13 * 4500.0,
+    )
+    # Action burden index = 13 actions / 8 fields = 1.625
+    assert metrics["review_action_burden_index"] == 1.625
+    # Unique field correction rate = 7 fields / 8 fields = 0.875 (<= 1.0)
+    assert metrics["unique_field_correction_rate"] == 0.875
+    assert metrics["total_review_actions"] == 13
+    assert metrics["unique_fields_corrected"] == 7
+    assert metrics["spurious_fields_rejected"] == 6
+    assert metrics["simulated_total_review_time_ms"] == 58500.0
+    assert metrics["simulated_avg_field_review_time_ms"] == 7312.5
+
+
 def test_field_metrics_calculation():
     """Verify Precision, Recall, and F1 calculations for field extraction."""
     gt = {

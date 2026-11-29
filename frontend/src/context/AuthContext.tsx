@@ -11,15 +11,10 @@ import { api } from '../services/api';
 import { User, UserRole } from '../types/api';
 
 // Canonical institutional users matching backend database seeds
-export interface InstitutionalUser extends User {
-  password?: string;
-}
-
-export const INSTITUTIONAL_USERS: InstitutionalUser[] = [
+export const INSTITUTIONAL_USERS: User[] = [
   {
     id: '11111111-1111-1111-1111-111111111111',
     username: 'admin',
-    password: 'Admin@LandGov2026!',
     email: 'admin@landgov.internal',
     full_name: 'Dr. R. Ramanathan, IAS (Admin)',
     role: 'ADMIN',
@@ -29,7 +24,6 @@ export const INSTITUTIONAL_USERS: InstitutionalUser[] = [
   {
     id: '22222222-2222-2222-2222-222222222222',
     username: 'revenue_officer',
-    password: 'Officer@LandGov2026!',
     email: 'officer@landgov.internal',
     full_name: 'S. Vijayalakshmi, DRO',
     role: 'REVENUE_OFFICER',
@@ -39,7 +33,6 @@ export const INSTITUTIONAL_USERS: InstitutionalUser[] = [
   {
     id: '33333333-3333-3333-3333-333333333333',
     username: 'reviewer',
-    password: 'Reviewer@LandGov2026!',
     email: 'reviewer@landgov.internal',
     full_name: 'M. Senthil Kumar (Certified Reviewer)',
     role: 'REVIEWER',
@@ -49,7 +42,6 @@ export const INSTITUTIONAL_USERS: InstitutionalUser[] = [
   {
     id: '44444444-4444-4444-4444-444444444444',
     username: 'auditor',
-    password: 'Auditor@LandGov2026!',
     email: 'auditor@landgov.internal',
     full_name: 'K. Anjali (State Land Auditor)',
     role: 'AUDITOR',
@@ -88,14 +80,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     api.setUserId(currentUser.id);
     localStorage.setItem('landgov_active_user', JSON.stringify(currentUser));
-
-    // Attempt cryptographic token acquisition from backend if login method is available
-    const match = INSTITUTIONAL_USERS.find((u) => u.id === currentUser.id);
-    if (match && match.password && typeof api.login === 'function') {
-      api.login(match.username, match.password).catch(() => {
-        // In offline/test mocked mode, keep local user state
-      });
-    }
   }, [currentUser]);
 
   const switchUser = (user: User) => {

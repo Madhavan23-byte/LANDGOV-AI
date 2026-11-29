@@ -50,50 +50,57 @@ Upon valid authentication via `POST /api/v1/auth/login`:
 
 ---
 
-## 4. Supplementary Security Controls Inspection
+## 4. Supplementary Security Controls Implementation & Verification
 
-As part of the Phase 11 supplementary validation, an in-depth audit was performed on six core operational security mechanisms:
+As part of the Phase 11 hardening and final remediation, an in-depth audit and implementation was performed across six core operational security mechanisms:
 
 ### 1. Login Rate Limiting (Credential Brute-Force Defense)
-- **Current State**: The FastAPI application does not currently implement an in-memory or Redis-based rate limiter (such as `slowapi`) directly on `POST /api/v1/auth/login`.
-- **Risk Assessment**: **Medium Residual Risk**. An attacker with network access to the API could perform automated dictionary attacks against known operator usernames.
-- **Remediation & Production Mandate**:
-  - In staging and production environments, rate limiting must be enforced at the reverse proxy / API gateway layer (e.g. Nginx `limit_req_zone $binary_remote_addr zone=login_limit:10m rate=5r/m;` or Cloudflare WAF rate-limiting rules).
-  - For enterprise container deployments, application middleware using Redis token buckets will be introduced in Module 2.
+- **Implementation**: The application implements an in-memory, thread-safe rate limiter (`LoginRateLimiter` in `app/core/rate_limiter.py`) directly integrated into `POST /api/v1/auth/login`.
+- **Dual-Key Enforcement**: Tracks failed attempts by both client IP address (`ip:<ip>`) and attempted username (`user:<username>`), preventing distributed attacks against single accounts as well as single-host dictionary sweeps across accounts.
+- **Configurable Parameters**:
+  - `LOGIN_RATE_LIMIT_MAX_ATTEMPTS = 5` (lockout on 5th failure)
+  - `LOGIN_RATE_LIMIT_LOCKOUT_SECONDS = 300` (5-minute sliding lockout window)
+- **Response Protocol**: Raises `RateLimitExceededError` (HTTP 429) returning standardized error response with `Retry-After: <seconds>` HTTP header.
+- **Auto-Reset**: Successful authentication immediately clears failure counts for that IP and username.
+- **Verification**: Verified via `test_security_audit.py::test_login_rate_limiting_lockout_and_reset`.
 
-### 2. JWT Secret Configuration & Key Management
-- **Current State**: `Settings.SECRET_KEY` in `app/core/config.py` defaults to `"landgov_ai_secure_super_secret_key_change_in_production_2026_jwt_signing"`.
-- **Risk Assessment**: **Medium Residual Risk** if deployed with default configuration.
-- **Remediation & Hardening**:
-  - `app/api/deps.py` enforces `ALLOW_INSECURE_TEST_FALLBACK = False` in production.
-  - Production deployments must inject a high-entropy 256-bit secret via the `SECRET_KEY` environment variable or external secrets manager (AWS Secrets Manager, HashiCorp Vault).
-  - `app.core.config` raises a warning if the default key is detected outside the `testing` environment.
+### 2. JWT Secret Configuration & Production Startup Guard
+- **Implementation**: `Settings` in `app/core/config.py` enforces strict cryptographic secret validation via Pydantic `@model_validator(mode="after")` (`validate_production_security`).
+- **Production Rules**:
+  - In `production` and `staging` environments, the application **fails to start up** (`ValueError`) if `SECRET_KEY` is missing, shorter than 32 characters, or matches any documented development fallback string (e.g. `landgov_ai_secure_super_secret_key...`).
+  - Staging and production unconditionally reject `ALLOW_INSECURE_TEST_FALLBACK = True`.
+- **Development Safety**: Development and test modes require minimum 16-character keys.
+- **Verification**: Verified via `test_config.py` (8 passing test cases covering production rejection, weak secret blocking, and insecure fallback prevention).
 
 ### 3. Token Expiration & Refresh Protocol
-- **Current State**: `ACCESS_TOKEN_EXPIRE_MINUTES` is configured to 120 minutes (2 hours). `decode_access_token` validates the `exp` claim against current UTC epoch and strictly rejects expired tokens (`AuthenticationRequiredError`).
+- **Implementation**: `ACCESS_TOKEN_EXPIRE_MINUTES` is configured to 120 minutes (2 hours). `decode_access_token` validates the `exp` claim against current UTC epoch and strictly rejects expired tokens (`AuthenticationRequiredError`).
 - **Refresh Mechanism**: Active sessions can obtain a refreshed token via `POST /api/v1/auth/refresh` before expiration.
 - **Verification**: Verified via `test_auth_expired_token_rejected` in `test_security_audit.py`.
 
-### 4. Token Revocation & Stateless Session Handling
-- **Current State**: Standard HS256 tokens are stateless. There is currently no active token revocation denylist (e.g. Redis bloom filter or blacklist) for immediate mid-session invalidation prior to the 120-minute expiry.
-- **Mitigating Architecture**:
-  - Unlike purely stateless JWT systems, `app.api.deps.get_current_user` **always queries the database (`UserRepository.get_by_id`) on every incoming request**.
-  - If a user's account is deactivated (`is_active = False`) or deleted, the token is **immediately rendered invalid on the very next request**, regardless of remaining token lifespan.
-- **Production Recommendation**: For zero-trust environments requiring instantaneous single-token revocation upon logout, a Redis-backed token denylist will be implemented.
+### 4. Token Revocation Limitations & Live Database Authorization Guard
+- **Stateless Token Limitations**: Standard HS256 tokens are mathematically self-contained. In a purely stateless JWT architecture, an individual token cannot be revoked independently of the user account without a centralized denylist (such as Redis or a DB revocation table).
+- **Compensating Controls**:
+  - Rather than trusting token claims unconditionally, `app.api.deps.get_current_user` **always queries the database (`UserRepository.get_by_id`) on every incoming request** and calls `_check_user_access`.
+  - **Account Deactivation**: If an account is deactivated (`is_active = False`), all active tokens issued to that account are immediately rejected on the very next request with HTTP 403 `PermissionDeniedError`, instantly closing the vulnerability window.
+  - **Forced Password Rotation Guard**: Accounts flagged with `must_change_password = True` are blocked from calling all business endpoints (HTTP 403 `PERMISSION_DENIED`), restricted exclusively to `/auth/change-password` and `/auth/me`.
+  - **Short Token Lifetime**: Upper-bound risk for individual un-deactivated tokens is strictly capped at 120 minutes.
+- **Verification**: Verified via `test_token_revocation_via_account_deactivation` in `test_security_audit.py`.
 
-### 5. Role Changes & Account Deactivation Efficacy
-- **Current State**: Because `get_current_user` re-resolves the user from the live database on every request:
-  - **Account Deactivation**: When `user.is_active` is toggled to `False`, the dependency immediately raises `AuthenticationRequiredError("User account not found or deactivated.")`.
-  - **Role Downgrades**: When an administrator changes an operator's role (e.g., from `REVENUE_OFFICER` to `REVIEWER`), subsequent requests immediately evaluate against the updated role in `require_role`, terminating elevated privileges instantly.
-- **Verification**: Verified via `test_auth_login_deactivated_user` in `test_security_audit.py`.
+### 5. Immediate Role Changes & Privilege Downgrade Efficacy
+- **Implementation**: `require_role` and `get_current_user` evaluate RBAC against the fresh database entity retrieved during the request lifecycle.
+- **Role Downgrades**: When an administrator modifies an operator's role (e.g. downgrading from `REVENUE_OFFICER` to `REVIEWER`), privileges are terminated immediately on subsequent requests even if the operator's JWT claims reflect the prior role.
+- **Verification**: Verified via `test_immediate_role_change_enforcement` in `test_security_audit.py`.
 
-### 6. Seeded-Account Initial Credential Safety
-- **Current State**: `app/database/init_db.py` provisions four institutional accounts (`admin`, `revenue_officer`, `reviewer`, `auditor`) with predictable development credentials (`Admin@LandGov2026!`, etc.).
-- **Risk Assessment**: **High Risk if unmanaged in production**. Known default credentials present an immediate compromise vector if left active in publicly accessible deployments.
-- **Mandatory Production Onboarding Protocol**:
-  1. The database initialization script must run only once during bootstrap.
-  2. In production deployments, initial credentials must be randomly generated and injected into secure administrator key vaults.
-  3. System deployment SOP mandates an immediate initial password change (`must_change_password: True`) upon first operator login prior to system go-live.
+### 6. Seeded Institutional Accounts & Forced Password Rotation
+- **Implementation**:
+  - Removed all hardcoded or predictable default passwords from `init_db.py`, test runners, frontend defaults, and documentation.
+  - Institutional accounts (`admin`, `revenue_officer`, `reviewer`, `auditor`) are provisioned with independent, cryptographically secure 20-character strings generated via `secrets.token_urlsafe(20)` (or environment overrides `INITIAL_<ROLE>_PASSWORD`).
+  - Passwords are never logged in plaintext.
+  - Added `must_change_password: Mapped[bool]` to `User` model and PostgreSQL schema via Alembic migration `8f2c3a1b4d5e`.
+  - Initial accounts have `must_change_password = True` set at bootstrap.
+  - Attempting to access normal endpoints with an initial account returns HTTP 403 `PERMISSION_DENIED` with `"Password change required before accessing this resource."`.
+  - Calling `POST /api/v1/auth/change-password` with valid current credentials updates `hashed_password` to PBKDF2 hash of new password, clears `must_change_password = False`, and unlocks normal system operations.
+- **Verification**: Verified via `test_seeded_accounts_independent_passwords_and_forced_rotation` and `test_forced_password_change_lifecycle` in `test_security_audit.py`.
 
 ---
 
