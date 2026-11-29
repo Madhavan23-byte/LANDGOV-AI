@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
     get_current_user,
+    get_ocr_service,
     get_processing_service,
     get_storage_service,
 )
@@ -52,6 +53,7 @@ from app.repositories.document_repo import (
     DocumentRepository,
     ProcessingJobRepository,
 )
+from app.ocr.service import OCRService
 from app.processing.enhancer import EnhancementConfig
 from app.schemas.document import (
     DocumentCreateResponse,
@@ -59,6 +61,12 @@ from app.schemas.document import (
     DocumentFileSummary,
     DocumentListResponse,
     IntegrityVerificationResponse,
+)
+from app.schemas.ocr import (
+    DocumentOCRSummaryResponse,
+    OCRDocumentRequest,
+    OCRPageRequest,
+    OCRResultResponse,
 )
 from app.schemas.processing import (
     DecomposeRequest,
@@ -810,4 +818,120 @@ async def compare_page_versions(
         document_id=document_id,
         page_number=page_number,
         base_url=str(request.base_url),
+    )
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/documents/{document_id}/ocr — Document-Wide Batch OCR
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/{document_id}/ocr",
+    response_model=DocumentOCRSummaryResponse,
+    summary="Extract OCR text across all pages of document",
+    description=(
+        "Execute optical character recognition across all pages of a document using Tesseract 5.x. "
+        "Respects Phase 5 enhancement recommendations, extracts word bounding boxes, average confidence, "
+        "and auxiliary Indic transliterations. Persists raw text in ocr_results table."
+    ),
+)
+async def process_document_ocr(
+    document_id: uuid.UUID,
+    body: OCRDocumentRequest = OCRDocumentRequest(),
+    ocr_service: OCRService = Depends(get_ocr_service),
+    current_user: User = Depends(get_current_user),
+) -> DocumentOCRSummaryResponse:
+    """Extract OCR text and bounding boxes across all pages in document."""
+    return await ocr_service.process_document_ocr(
+        document_id=document_id,
+        language=body.language,
+        psm=body.psm,
+        source_image_mode=body.source_image_mode,
+        force_reprocess=body.force_reprocess,
+        operator_user_id=current_user.id,
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/documents/{document_id}/ocr — Retrieve Document OCR Results
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{document_id}/ocr",
+    response_model=List[OCRResultResponse],
+    summary="Get OCR extraction results for all pages",
+    description="Retrieve extracted raw text, word token bounding boxes, confidence, and transliterations for all pages.",
+)
+async def get_document_ocr_results(
+    document_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db_session),
+    ocr_service: OCRService = Depends(get_ocr_service),
+) -> List[OCRResultResponse]:
+    """Fetch stored OCR results across all pages of a document."""
+    page_repo = DocumentPageRepository(db)
+    pages = await page_repo.get_pages_for_document(document_id)
+
+    results: List[OCRResultResponse] = []
+    for p in pages:
+        try:
+            res = await ocr_service.get_page_ocr_result(document_id, p.page_number)
+            results.append(res)
+        except EntityNotFoundError:
+            pass
+
+    return results
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/documents/{document_id}/pages/{page_number}/ocr — Page OCR
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/{document_id}/pages/{page_number}/ocr",
+    response_model=OCRResultResponse,
+    summary="Extract OCR text and bounding boxes for single page",
+    description=(
+        "Run OCR recognition on a specific page raster, extract word-level bounding boxes, "
+        "compute confidence metrics, generate auxiliary Indic transliterations, and record audit log."
+    ),
+)
+async def process_page_ocr(
+    document_id: uuid.UUID,
+    page_number: int,
+    body: OCRPageRequest = OCRPageRequest(),
+    ocr_service: OCRService = Depends(get_ocr_service),
+    current_user: User = Depends(get_current_user),
+) -> OCRResultResponse:
+    """Extract OCR tokens and text for an individual page."""
+    return await ocr_service.process_page_ocr(
+        document_id=document_id,
+        page_number=page_number,
+        request=body,
+        operator_user_id=current_user.id,
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/documents/{document_id}/pages/{page_number}/ocr — Page OCR Detail
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{document_id}/pages/{page_number}/ocr",
+    response_model=OCRResultResponse,
+    summary="Get stored OCR extraction for single page",
+    description="Retrieve stored OCR output, tokens, spatial coordinates, and engine telemetry for a single page.",
+)
+async def get_page_ocr_result(
+    document_id: uuid.UUID,
+    page_number: int,
+    ocr_service: OCRService = Depends(get_ocr_service),
+) -> OCRResultResponse:
+    """Fetch stored OCR extraction output for a single page."""
+    return await ocr_service.get_page_ocr_result(
+        document_id=document_id,
+        page_number=page_number,
     )

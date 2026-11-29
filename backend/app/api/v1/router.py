@@ -7,7 +7,7 @@ mounted on the application under the configured API_V1_PREFIX.
 
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import documents, health, processing
+from app.api.v1.endpoints import documents, health, ocr, processing
 
 api_v1_router = APIRouter()
 
@@ -19,3 +19,6 @@ api_v1_router.include_router(documents.router)
 
 # Processing job status endpoints: /api/v1/processing
 api_v1_router.include_router(processing.router)
+
+# OCR engine status endpoints: /api/v1/ocr
+api_v1_router.include_router(ocr.router)

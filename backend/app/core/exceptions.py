@@ -206,6 +206,41 @@ class FileProcessingError(LandGovError):
         )
 
 
+class OCREngineError(LandGovError):
+    """Raised when OCR extraction, bounding box computation, or engine execution fails."""
+
+    def __init__(
+        self,
+        message: str = "OCR extraction failed during text recognition.",
+        details: Optional[Dict[str, Any]] = None,
+        status_code: int = 500,
+    ) -> None:
+        super().__init__(
+            code="OCR_ENGINE_ERROR",
+            message=message,
+            status_code=status_code,
+            details=details,
+        )
+
+
+class OCREngineUnavailableError(LandGovError):
+    """Raised when the requested OCR engine or language pack is not installed on the system."""
+
+    def __init__(
+        self,
+        engine: str = "TESSERACT",
+        language: str = "eng",
+        message: Optional[str] = None,
+    ) -> None:
+        super().__init__(
+            code="OCR_ENGINE_UNAVAILABLE",
+            message=message
+            or f"OCR engine '{engine}' or requested language pack '{language}' is not available.",
+            status_code=503,
+            details={"engine": engine, "language": language},
+        )
+
+
 # ---------------------------------------------------------------------------
 # Error Response Builder
 # ---------------------------------------------------------------------------

@@ -10,7 +10,7 @@ References:
 """
 
 from functools import lru_cache
-from typing import List
+from typing import List, Optional
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -65,6 +65,12 @@ class Settings(BaseSettings):
 
     # Storage subsystem root directory
     STORAGE_ROOT: str = "storage"
+
+    # OCR Subsystem Configuration
+    TESSERACT_CMD: Optional[str] = None
+    TESSERACT_DEFAULT_LANG: str = "eng+tam"
+    OCR_CONFIDENCE_THRESHOLD: float = 70.0
+    OCR_TIMEOUT_SECONDS: int = 60
 
     @field_validator("APP_ENV")
     @classmethod

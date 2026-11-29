@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.field import ExtractedField, VerifiedField
 from app.models.ocr import OCRResult
+from app.models.page import DocumentPage
 from app.models.review import ReviewRecord
 from app.repositories.base import BaseRepository
 
@@ -104,6 +105,28 @@ class OCRResultRepository(BaseRepository[OCRResult]):
 
     async def get_by_page(self, page_id: uuid.UUID) -> Optional[OCRResult]:
         """Fetch OCR result for a decomposed page."""
-        stmt = select(OCRResult).where(OCRResult.page_id == page_id)
+        stmt = (
+            select(OCRResult)
+            .where(OCRResult.page_id == page_id)
+            .order_by(OCRResult.processed_at.desc())
+        )
         result = await self.session.execute(stmt)
         return result.scalars().first()
+
+    async def get_results_for_document(self, document_id: uuid.UUID) -> List[OCRResult]:
+        """Fetch all OCR results across pages for a document."""
+        stmt = (
+            select(OCRResult)
+            .join(DocumentPage, OCRResult.page_id == DocumentPage.id)
+            .where(DocumentPage.document_id == document_id)
+            .order_by(DocumentPage.page_number.asc())
+        )
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def delete_by_page(self, page_id: uuid.UUID) -> None:
+        """Delete existing OCR result for a page to support clean re-processing."""
+        existing = await self.get_by_page(page_id)
+        if existing:
+            await self.session.delete(existing)
+            await self.session.flush()
