@@ -16,7 +16,7 @@ References:
 import uuid
 from typing import List, Optional
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -69,18 +69,38 @@ class DocumentRepository(BaseRepository[Document]):
         self,
         document_type: Optional[str] = None,
         processing_status: Optional[str] = None,
+        sha256_hash: Optional[str] = None,
         skip: int = 0,
         limit: int = 20,
     ) -> List[Document]:
-        """Query documents with optional type and status filters."""
+        """Query documents with optional type, status, and hash filters."""
         stmt = select(Document)
         if document_type:
             stmt = stmt.where(Document.document_type == document_type)
         if processing_status:
             stmt = stmt.where(Document.processing_status == processing_status)
+        if sha256_hash:
+            stmt = stmt.where(Document.sha256_hash == sha256_hash)
         stmt = stmt.order_by(Document.created_at.desc()).offset(skip).limit(limit)
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
+
+    async def count_documents(
+        self,
+        document_type: Optional[str] = None,
+        processing_status: Optional[str] = None,
+        sha256_hash: Optional[str] = None,
+    ) -> int:
+        """Count total documents matching filter criteria."""
+        stmt = select(func.count(Document.id))
+        if document_type:
+            stmt = stmt.where(Document.document_type == document_type)
+        if processing_status:
+            stmt = stmt.where(Document.processing_status == processing_status)
+        if sha256_hash:
+            stmt = stmt.where(Document.sha256_hash == sha256_hash)
+        result = await self.session.execute(stmt)
+        return result.scalar_one()
 
 
 class DocumentPageRepository(BaseRepository[DocumentPage]):
@@ -128,6 +148,15 @@ class DocumentFileRepository(BaseRepository[DocumentFile]):
             stmt = stmt.where(DocumentFile.file_category == file_category)
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
+
+    async def get_original_file(self, document_id: uuid.UUID) -> Optional[DocumentFile]:
+        """Fetch the original archive DocumentFile record for a document."""
+        stmt = select(DocumentFile).where(
+            DocumentFile.document_id == document_id,
+            DocumentFile.file_category == "ORIGINAL_ARCHIVE",
+        )
+        result = await self.session.execute(stmt)
+        return result.scalars().first()
 
 
 class ProcessingJobRepository(BaseRepository[ProcessingJob]):

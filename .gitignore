@@ -64,7 +64,10 @@ storage/decomposed/*
 storage/derived/*
 storage/thumbnails/*
 storage/archival/*
+storage/temp/*
+backend/storage/*
 !storage/**/.gitkeep
+!backend/storage/**/.gitkeep
 
 # Logs and databases
 *.log

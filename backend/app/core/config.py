@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     # Upload limits (enforced in later phases)
     MAX_UPLOAD_SIZE_MB: int = 50
 
+    # Storage subsystem root directory
+    STORAGE_ROOT: str = "storage"
+
     @field_validator("APP_ENV")
     @classmethod
     def validate_app_env(cls, v: str) -> str:

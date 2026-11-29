@@ -22,6 +22,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.deps import get_storage_service
 from app.api.v1.router import api_v1_router
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
@@ -36,6 +37,10 @@ async def lifespan(application: FastAPI):
     """Application lifecycle: startup and shutdown hooks."""
     settings = get_settings()
     setup_logging(log_level=settings.LOG_LEVEL, app_name=settings.APP_NAME)
+
+    # Initialize physical storage directories
+    storage = get_storage_service()
+    storage.ensure_directories()
 
     logger.info(
         "%s v%s starting in '%s' environment.",

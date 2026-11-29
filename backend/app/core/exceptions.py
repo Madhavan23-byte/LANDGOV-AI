@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 # Domain Exception Classes
 # ---------------------------------------------------------------------------
 
+
 class LandGovError(Exception):
     """Base exception for all LandGov AI domain errors."""
 
@@ -78,9 +79,104 @@ class EntityNotFoundError(LandGovError):
         )
 
 
+class FileValidationError(LandGovError):
+    """Raised when an uploaded file fails format, MIME, or magic-byte signature validation."""
+
+    def __init__(
+        self,
+        message: str = "Invalid file format or signature.",
+        details: Optional[Dict[str, Any]] = None,
+        status_code: int = 415,
+    ) -> None:
+        super().__init__(
+            code="INVALID_FILE_FORMAT",
+            message=message,
+            status_code=status_code,
+            details=details,
+        )
+
+
+class FileSizeExceededError(LandGovError):
+    """Raised when an uploaded file exceeds the configured maximum allowable size."""
+
+    def __init__(
+        self,
+        max_size_mb: int,
+        actual_size_bytes: Optional[int] = None,
+    ) -> None:
+        details: Dict[str, Any] = {"max_size_mb": max_size_mb}
+        if actual_size_bytes is not None:
+            details["actual_size_bytes"] = actual_size_bytes
+        super().__init__(
+            code="FILE_TOO_LARGE",
+            message=f"File exceeds the maximum allowable upload size of {max_size_mb} MB.",
+            status_code=413,
+            details=details,
+        )
+
+
+class DuplicateDocumentError(LandGovError):
+    """Raised when a document with identical SHA-256 hash already exists."""
+
+    def __init__(
+        self,
+        sha256_hash: str,
+        existing_document_id: str,
+        original_filename: Optional[str] = None,
+    ) -> None:
+        super().__init__(
+            code="DUPLICATE_DOCUMENT",
+            message="A document with identical SHA-256 checksum already exists in the registry.",
+            status_code=409,
+            details={
+                "sha256_hash": sha256_hash,
+                "existing_document_id": existing_document_id,
+                "original_filename": original_filename,
+            },
+        )
+
+
+class FileStorageError(LandGovError):
+    """Raised when a physical file write, move, or read operation fails."""
+
+    def __init__(
+        self,
+        message: str = "A storage subsystem error occurred while processing the file.",
+        details: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        super().__init__(
+            code="STORAGE_ERROR",
+            message=message,
+            status_code=500,
+            details=details,
+        )
+
+
+class IntegrityCompromisedError(LandGovError):
+    """Raised when a preserved document file fails cryptographic SHA-256 verification."""
+
+    def __init__(
+        self,
+        document_id: str,
+        stored_hash: str,
+        computed_hash: str,
+    ) -> None:
+        super().__init__(
+            code="INTEGRITY_COMPROMISED",
+            message="Cryptographic integrity verification failed! Stored hash does not match disk content.",
+            status_code=500,
+            details={
+                "document_id": document_id,
+                "stored_hash": stored_hash,
+                "computed_hash": computed_hash,
+            },
+        )
+
+
 # ---------------------------------------------------------------------------
 # Error Response Builder
 # ---------------------------------------------------------------------------
+
 
 def _build_error_response(
     code: str,
@@ -116,6 +212,7 @@ def _build_error_response(
 # ---------------------------------------------------------------------------
 # Global Exception Handlers
 # ---------------------------------------------------------------------------
+
 
 def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers on the FastAPI application.
@@ -158,11 +255,13 @@ def register_exception_handlers(app: FastAPI) -> None:
         # Sanitise validation errors — include field-level info but no secrets
         safe_errors = []
         for error in exc.errors():
-            safe_errors.append({
-                "field": " -> ".join(str(loc) for loc in error.get("loc", [])),
-                "message": error.get("msg", "Validation error"),
-                "type": error.get("type", "unknown"),
-            })
+            safe_errors.append(
+                {
+                    "field": " -> ".join(str(loc) for loc in error.get("loc", [])),
+                    "message": error.get("msg", "Validation error"),
+                    "type": error.get("type", "unknown"),
+                }
+            )
         return _build_error_response(
             code="VALIDATION_ERROR",
             message="Request validation failed.",
