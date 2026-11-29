@@ -36,6 +36,7 @@ from app.api.deps import (
     get_field_extraction_service,
     get_ocr_service,
     get_processing_service,
+    get_review_service,
     get_storage_service,
 )
 from app.core.exceptions import (
@@ -57,6 +58,16 @@ from app.repositories.document_repo import (
 from app.extraction.service import FieldExtractionService
 from app.ocr.service import OCRService
 from app.processing.enhancer import EnhancementConfig
+from app.services.review_service import ReviewService
+from app.schemas.review import (
+    DocumentReviewRequest,
+    DocumentReviewResponse,
+    DocumentReviewStatusResponse,
+    DocumentVersionResponse,
+    ReviewHistoryItemResponse,
+    SingleFieldReviewRequest,
+    VerifiedFieldsListResponse,
+)
 from app.schemas.document import (
     DocumentCreateResponse,
     DocumentDetailResponse,
@@ -1045,3 +1056,154 @@ async def get_page_fields(
         document_id=document_id,
         page_number=page_number,
     )
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/documents/{document_id}/reviews — Phase 0 Section 4.2
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/{document_id}/reviews",
+    response_model=DocumentReviewResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Submit formal human verification decisions and sign-off",
+    description="Submit formal human verification decisions, field corrections, and sign-off matching Phase 0 Section 4.2.",
+)
+async def submit_document_review(
+    document_id: uuid.UUID,
+    body: DocumentReviewRequest,
+    review_service: ReviewService = Depends(get_review_service),
+    current_user: User = Depends(get_current_user),
+) -> DocumentReviewResponse:
+    """Submit formal document review and sign-off."""
+    return await review_service.submit_document_review(
+        document_id=document_id,
+        request=body,
+        reviewer_user=current_user,
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/documents/{document_id}/review-status — Review State & Counts
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{document_id}/review-status",
+    response_model=DocumentReviewStatusResponse,
+    summary="Get document review status, completion metrics, and field details",
+    description="Retrieve full verification state, field review counts, bounding boxes, evidence, and alternative candidates.",
+)
+async def get_document_review_status(
+    document_id: uuid.UUID,
+    review_service: ReviewService = Depends(get_review_service),
+    current_user: User = Depends(get_current_user),
+) -> DocumentReviewStatusResponse:
+    """Fetch complete review metrics and field verification state."""
+    review_service.verify_reviewer_permission(current_user, action="view_review_status")
+    return await review_service.get_document_review_status(document_id=document_id)
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/documents/{document_id}/fields/{field_id}/review — Single Field Decision
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/{document_id}/fields/{field_id}/review",
+    summary="Review an individual extracted field",
+    description="Submit a decision for an individual field: APPROVE, CORRECT, REJECT, FLAG_FOR_CLARIFICATION, MARK_AS_UNREADABLE.",
+)
+async def review_single_field(
+    document_id: uuid.UUID,
+    field_id: uuid.UUID,
+    body: SingleFieldReviewRequest,
+    review_service: ReviewService = Depends(get_review_service),
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    """Submit a review decision for a single extracted field."""
+    return await review_service.review_single_field(
+        document_id=document_id,
+        field_id=field_id,
+        request=body,
+        reviewer_user=current_user,
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/documents/{document_id}/reviews — Review History
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{document_id}/reviews",
+    response_model=List[ReviewHistoryItemResponse],
+    summary="Get document review history",
+    description="Retrieve chronological history of all formal review records and reviewer attribution for a document.",
+)
+async def get_document_review_history(
+    document_id: uuid.UUID,
+    review_service: ReviewService = Depends(get_review_service),
+    current_user: User = Depends(get_current_user),
+) -> List[ReviewHistoryItemResponse]:
+    """Fetch all historical review sign-offs for a document."""
+    return await review_service.get_document_review_history(document_id=document_id)
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/documents/{document_id}/versions — Immutable State Snapshots
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{document_id}/versions",
+    response_model=List[DocumentVersionResponse],
+    summary="List document immutable version snapshots",
+    description="Retrieve all state snapshots created upon review events.",
+)
+async def list_document_versions(
+    document_id: uuid.UUID,
+    review_service: ReviewService = Depends(get_review_service),
+    current_user: User = Depends(get_current_user),
+) -> List[DocumentVersionResponse]:
+    """Fetch immutable version snapshots for a document."""
+    return await review_service.get_document_versions(document_id=document_id)
+
+
+@router.get(
+    "/{document_id}/versions/{version_number}",
+    response_model=DocumentVersionResponse,
+    summary="Get specific document version snapshot",
+    description="Retrieve a specific immutable state snapshot by integer version number.",
+)
+async def get_document_version(
+    document_id: uuid.UUID,
+    version_number: int,
+    review_service: ReviewService = Depends(get_review_service),
+    current_user: User = Depends(get_current_user),
+) -> DocumentVersionResponse:
+    """Fetch specific version snapshot."""
+    return await review_service.get_document_version(
+        document_id=document_id, version_number=version_number
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/documents/{document_id}/verified-fields — Authoritative Verified Fields
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{document_id}/verified-fields",
+    response_model=VerifiedFieldsListResponse,
+    summary="Get authoritative human-verified fields",
+    description="Retrieve only genuine human-verified land record entities for downstream modules (Module 2/3).",
+)
+async def get_verified_fields(
+    document_id: uuid.UUID,
+    review_service: ReviewService = Depends(get_review_service),
+    current_user: User = Depends(get_current_user),
+) -> VerifiedFieldsListResponse:
+    """Fetch authoritative verified fields for a document."""
+    return await review_service.get_verified_fields(document_id=document_id)

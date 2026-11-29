@@ -102,6 +102,51 @@ class DocumentRepository(BaseRepository[Document]):
         result = await self.session.execute(stmt)
         return result.scalar_one()
 
+    async def get_review_queue(
+        self,
+        status: Optional[str] = None,
+        document_type: Optional[str] = None,
+        skip: int = 0,
+        limit: int = 20,
+    ) -> List[Document]:
+        """Fetch documents awaiting review or in partial review."""
+        stmt = select(Document)
+        if status:
+            stmt = stmt.where(Document.processing_status == status)
+        else:
+            stmt = stmt.where(
+                Document.processing_status.in_(["PENDING_REVIEW", "PARTIALLY_REVIEWED"])
+            )
+        if document_type:
+            stmt = stmt.where(Document.document_type == document_type)
+        stmt = stmt.order_by(Document.created_at.desc()).offset(skip).limit(limit)
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def count_review_queue(
+        self,
+        status: Optional[str] = None,
+        document_type: Optional[str] = None,
+    ) -> int:
+        """Count total documents in the review queue."""
+        stmt = select(func.count(Document.id))
+        if status:
+            stmt = stmt.where(Document.processing_status == status)
+        else:
+            stmt = stmt.where(
+                Document.processing_status.in_(["PENDING_REVIEW", "PARTIALLY_REVIEWED"])
+            )
+        if document_type:
+            stmt = stmt.where(Document.document_type == document_type)
+        result = await self.session.execute(stmt)
+        return result.scalar_one()
+
+    async def get_for_update(self, document_id: uuid.UUID) -> Optional[Document]:
+        """Fetch document with pessimistic row lock to safely handle concurrent reviews."""
+        stmt = select(Document).where(Document.id == document_id).with_for_update()
+        result = await self.session.execute(stmt)
+        return result.scalars().first()
+
 
 class DocumentPageRepository(BaseRepository[DocumentPage]):
     """Data access repository for decomposed DocumentPage entities."""
@@ -192,6 +237,27 @@ class DocumentVersionRepository(BaseRepository[DocumentVersion]):
             select(DocumentVersion)
             .where(DocumentVersion.document_id == document_id)
             .order_by(DocumentVersion.version_number.desc())
+        )
+        result = await self.session.execute(stmt)
+        return result.scalars().first()
+
+    async def get_versions(self, document_id: uuid.UUID) -> List[DocumentVersion]:
+        """Fetch all immutable version snapshots for a document ordered by version descending."""
+        stmt = (
+            select(DocumentVersion)
+            .where(DocumentVersion.document_id == document_id)
+            .order_by(DocumentVersion.version_number.desc())
+        )
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def get_by_version_number(
+        self, document_id: uuid.UUID, version_number: int
+    ) -> Optional[DocumentVersion]:
+        """Fetch specific version snapshot by document ID and version integer."""
+        stmt = select(DocumentVersion).where(
+            DocumentVersion.document_id == document_id,
+            DocumentVersion.version_number == version_number,
         )
         result = await self.session.execute(stmt)
         return result.scalars().first()

@@ -244,6 +244,66 @@ class OCREngineUnavailableError(LandGovError):
         )
 
 
+class PermissionDeniedError(LandGovError):
+    """Raised when an actor lacks sufficient role privileges for a review or admin action."""
+
+    def __init__(
+        self,
+        role: str,
+        action: str = "review",
+        message: Optional[str] = None,
+    ) -> None:
+        super().__init__(
+            code="PERMISSION_DENIED",
+            message=message
+            or f"User role '{role}' is not authorized to perform '{action}'. Allowed roles: REVIEWER, REVENUE_OFFICER, ADMIN.",
+            status_code=403,
+            details={"role": role, "action": action},
+        )
+
+
+class InvalidReviewActionError(LandGovError):
+    """Raised when a review request contains invalid decisions or unreadable conflict states."""
+
+    def __init__(
+        self,
+        message: str,
+        details: Optional[Dict[str, Any]] = None,
+        status_code: int = 400,
+    ) -> None:
+        super().__init__(
+            code="INVALID_REVIEW_ACTION",
+            message=message,
+            status_code=status_code,
+            details=details,
+        )
+
+
+class ConcurrencyConflictError(LandGovError):
+    """Raised when concurrent reviews collide or optimistic locking fails."""
+
+    def __init__(
+        self,
+        message: str = "Document was modified by another reviewer. Please reload the review queue and try again.",
+        document_id: Optional[str] = None,
+        expected_version: Optional[int] = None,
+        actual_version: Optional[int] = None,
+    ) -> None:
+        details: Dict[str, Any] = {}
+        if document_id:
+            details["document_id"] = document_id
+        if expected_version is not None:
+            details["expected_version"] = expected_version
+        if actual_version is not None:
+            details["actual_version"] = actual_version
+        super().__init__(
+            code="CONCURRENCY_CONFLICT",
+            message=message,
+            status_code=409,
+            details=details,
+        )
+
+
 # ---------------------------------------------------------------------------
 # Error Response Builder
 # ---------------------------------------------------------------------------

@@ -76,17 +76,36 @@ class InformationExtractionPipeline:
                     exc,
                 )
 
-        # Deduplicate by field_key: retain the candidate with highest confidence score
-        best_by_key: dict[str, ExtractedEntity] = {}
+        # Deduplicate by field_key: retain candidate with highest confidence, preserve alternatives
+        candidates_by_key: dict[str, List[ExtractedEntity]] = {}
         for entity in raw_entities:
             if entity.confidence_score < min_confidence:
                 continue
-            key = entity.field_key
-            if (
-                key not in best_by_key
-                or entity.confidence_score > best_by_key[key].confidence_score
-            ):
-                best_by_key[key] = entity
+            candidates_by_key.setdefault(entity.field_key, []).append(entity)
+
+        best_by_key: dict[str, ExtractedEntity] = {}
+        for key, candidates in candidates_by_key.items():
+            candidates.sort(key=lambda c: c.confidence_score, reverse=True)
+            best = candidates[0]
+            # Preserve conflicting candidates with different extracted values
+            alternatives: List[dict] = []
+            seen_values = {best.raw_value.strip().lower()}
+            for alt in candidates[1:]:
+                alt_norm = alt.raw_value.strip().lower()
+                if alt_norm not in seen_values:
+                    seen_values.add(alt_norm)
+                    alternatives.append(
+                        {
+                            "raw_value": alt.raw_value,
+                            "normalized_value": alt.normalized_value,
+                            "confidence_score": alt.confidence_score,
+                            "bounding_box": alt.bounding_box,
+                            "extraction_method": alt.extraction_method,
+                            "evidence_text": alt.evidence_text,
+                        }
+                    )
+            best.alternative_candidates = alternatives
+            best_by_key[key] = best
 
         # Return deterministically sorted by category and field_key
         return sorted(best_by_key.values(), key=lambda e: (e.category, e.field_key))

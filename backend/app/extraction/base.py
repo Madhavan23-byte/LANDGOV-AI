@@ -81,6 +81,7 @@ class ExtractedEntity:
     extraction_method: str = "RULE_BASED_PATTERN"
     category: str = "GENERAL"
     language: Optional[str] = None
+    alternative_candidates: List[Dict[str, Any]] = field(default_factory=list)
 
 
 class BaseFieldExtractor(ABC):

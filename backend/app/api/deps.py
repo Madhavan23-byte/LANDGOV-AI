@@ -23,6 +23,7 @@ from app.models.user import User
 from app.ocr.service import OCRService
 from app.repositories.user_repo import UserRepository
 from app.services.processing_service import ProcessingService
+from app.services.review_service import ReviewService
 from app.services.storage_service import StorageService
 
 # Singleton storage service instance
@@ -104,3 +105,10 @@ async def get_field_extraction_service(
 ) -> FieldExtractionService:
     """Provide initialized structured field extraction service."""
     return FieldExtractionService(db=db)
+
+
+async def get_review_service(
+    db: AsyncSession = Depends(get_db_session),
+) -> ReviewService:
+    """Provide initialized human verification and review service."""
+    return ReviewService(db=db)

@@ -31,6 +31,7 @@ from app.repositories.document_repo import (
 from app.repositories.field_repo import (
     ExtractedFieldRepository,
     OCRResultRepository,
+    VerifiedFieldRepository,
 )
 from app.schemas.field import (
     DocumentFieldsResponse,
@@ -58,6 +59,7 @@ class FieldExtractionService:
         self.page_repo = DocumentPageRepository(db)
         self.ocr_repo = OCRResultRepository(db)
         self.field_repo = ExtractedFieldRepository(db)
+        self.verified_repo = VerifiedFieldRepository(db)
         self.job_repo = ProcessingJobRepository(db)
         self.audit_repo = AuditLogRepository(db)
 
@@ -65,6 +67,7 @@ class FieldExtractionService:
         self,
         field_record: ExtractedField,
         page_number: int,
+        verified_map: Optional[Dict[uuid.UUID, str]] = None,
     ) -> ExtractedFieldResponse:
         """Construct Pydantic response schema from ORM ExtractedField entity."""
         bbox_dict = field_record.bounding_box or {}
@@ -72,10 +75,15 @@ class FieldExtractionService:
         evidence = bbox_dict.get("evidence_text")
         method = bbox_dict.get("extraction_method", "RULE_BASED_PATTERN")
         normalized_val = bbox_dict.get("normalized_value", field_record.raw_field_value)
+        alternatives = bbox_dict.get("alternative_candidates", [])
 
-        # Machine extractions are strictly unverified (Phase 7 invariant)
-        is_verified = False
-        verified_val = None
+        # Check if field has been confirmed or corrected by human reviewer (Phase 8)
+        if verified_map and field_record.id in verified_map:
+            is_verified = True
+            verified_val = verified_map[field_record.id]
+        else:
+            is_verified = False
+            verified_val = None
 
         return ExtractedFieldResponse(
             id=field_record.id,
@@ -90,6 +98,7 @@ class FieldExtractionService:
             evidence_text=evidence,
             extraction_method=method,
             extractor_version=field_record.extractor_version,
+            alternative_candidates=alternatives,
             is_verified=is_verified,
             verified_value=verified_val,
             extracted_at=field_record.extracted_at,
@@ -179,6 +188,9 @@ class FieldExtractionService:
                     "normalized_value": ent.normalized_value,
                     "category": ent.category,
                     "language": ent.language,
+                    "alternative_candidates": getattr(
+                        ent, "alternative_candidates", []
+                    ),
                 },
                 extractor_version=self.pipeline.version,
             )
@@ -369,8 +381,16 @@ class FieldExtractionService:
         pages = await self.page_repo.get_pages_for_document(document_id)
         page_map = {p.id: p.page_number for p in pages}
 
+        verified_fields = await self.verified_repo.get_by_document(document_id)
+        verified_map = {
+            vf.extracted_field_id: vf.verified_value
+            for vf in verified_fields
+            if vf.extracted_field_id is not None
+        }
+
         field_responses = [
-            self._build_field_response(f, page_map.get(f.page_id, 1)) for f in fields
+            self._build_field_response(f, page_map.get(f.page_id, 1), verified_map)
+            for f in fields
         ]
 
         return DocumentFieldsResponse(
@@ -397,4 +417,12 @@ class FieldExtractionService:
             )
 
         fields = await self.field_repo.get_by_page(page.id)
-        return [self._build_field_response(f, page_number) for f in fields]
+        verified_fields = await self.verified_repo.get_by_document(document_id)
+        verified_map = {
+            vf.extracted_field_id: vf.verified_value
+            for vf in verified_fields
+            if vf.extracted_field_id is not None
+        }
+        return [
+            self._build_field_response(f, page_number, verified_map) for f in fields
+        ]

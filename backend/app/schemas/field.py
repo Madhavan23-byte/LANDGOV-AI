@@ -81,6 +81,10 @@ class ExtractedFieldResponse(BaseModel):
         ...,
         description="Version string of the field extraction parser",
     )
+    alternative_candidates: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="Conflicting or alternative extraction candidates preserved for reviewer comparison",
+    )
     is_verified: bool = Field(
         False,
         description="Mandatory legal disclaimer: machine extractions are never verified without human sign-off",
