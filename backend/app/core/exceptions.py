@@ -244,6 +244,36 @@ class OCREngineUnavailableError(LandGovError):
         )
 
 
+class AuthenticationRequiredError(LandGovError):
+    """Raised when a request lacks valid authentication credentials or Bearer token."""
+
+    def __init__(
+        self,
+        message: str = "Authentication credentials required. Please provide a valid Bearer token.",
+        details: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        super().__init__(
+            code="AUTHENTICATION_REQUIRED",
+            message=message,
+            status_code=401,
+            details=details,
+        )
+
+
+class InvalidCredentialsError(LandGovError):
+    """Raised when authentication credentials (username or password) are incorrect."""
+
+    def __init__(
+        self,
+        message: str = "Invalid username or password.",
+    ) -> None:
+        super().__init__(
+            code="INVALID_CREDENTIALS",
+            message=message,
+            status_code=401,
+        )
+
+
 class PermissionDeniedError(LandGovError):
     """Raised when an actor lacks sufficient role privileges for a review or admin action."""
 

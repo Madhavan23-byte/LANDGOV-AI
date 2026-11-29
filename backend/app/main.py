@@ -42,6 +42,17 @@ async def lifespan(application: FastAPI):
     storage = get_storage_service()
     storage.ensure_directories()
 
+    # Seed institutional users and document sources
+    try:
+        from app.database.session import AsyncSessionLocal
+        from app.database.init_db import seed_initial_data
+
+        async with AsyncSessionLocal() as session:
+            await seed_initial_data(session)
+            await session.commit()
+    except Exception as e:
+        logger.warning("Initial database seeding deferred: %s", e)
+
     logger.info(
         "%s v%s starting in '%s' environment.",
         settings.APP_NAME,

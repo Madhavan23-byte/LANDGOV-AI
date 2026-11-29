@@ -44,6 +44,7 @@ from app.core.exceptions import (
     EntityNotFoundError,
     FileStorageError,
     LandGovError,
+    PermissionDeniedError,
 )
 from app.database.session import get_db_session
 from app.models.document import Document, DocumentFile
@@ -143,7 +144,20 @@ async def upload_document(
     file_repo = DocumentFileRepository(db)
     audit_repo = AuditLogRepository(db)
 
-    uploader_id = uploaded_by_user_id or current_user.id
+    # RBAC Enforcement: Only REVENUE_OFFICER and ADMIN can upload documents
+    user_role = (current_user.role or "").upper()
+    if user_role not in ("ADMIN", "REVENUE_OFFICER"):
+        raise PermissionDeniedError(
+            role=user_role,
+            action="upload_document",
+            message=f"Document ingestion restricted to REVENUE_OFFICER or ADMIN roles. Current role: {user_role}.",
+        )
+
+    # Prevent uploader identity spoofing: unless caller is ADMIN, uploader is strictly current_user.id
+    if uploaded_by_user_id and user_role == "ADMIN":
+        uploader_id = uploaded_by_user_id
+    else:
+        uploader_id = current_user.id
 
     # 1. Stream upload to temporary file while hashing and checking magic bytes
     (
@@ -399,6 +413,15 @@ async def download_original(
     doc_repo = DocumentRepository(db)
     file_repo = DocumentFileRepository(db)
     audit_repo = AuditLogRepository(db)
+
+    # RBAC Enforcement: REVIEWER role is restricted from direct master original file download
+    user_role = (current_user.role or "").upper()
+    if user_role == "REVIEWER":
+        raise PermissionDeniedError(
+            role=user_role,
+            action="download_original_master",
+            message="Direct download of bit-preserved master original file is restricted. Reviewers must view decomposed or derived imagery only.",
+        )
 
     doc = await doc_repo.get_by_id(document_id)
     if doc is None:

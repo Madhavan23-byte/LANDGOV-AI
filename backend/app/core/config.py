@@ -57,7 +57,11 @@ class Settings(BaseSettings):
     # Logging
     LOG_LEVEL: str = "INFO"
 
-    # Security / CORS
+    # Security / Auth / CORS
+    SECRET_KEY: str = "landgov-ai-super-secret-key-change-in-production-2026"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
+    ALLOW_INSECURE_TEST_FALLBACK: bool = True
     CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://localhost:5173"]
 
     # Upload limits (enforced in later phases)

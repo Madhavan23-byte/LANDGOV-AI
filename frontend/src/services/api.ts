@@ -21,6 +21,7 @@ import {
   SearchResponse,
   SearchSuggestionsResponse,
   SystemTagsResponse,
+  TokenResponse,
   User,
   VerifiedField,
 } from '../types/api';
@@ -29,6 +30,7 @@ const API_BASE = '/api/v1';
 
 class ApiClient {
   private currentUserId: string | null = null;
+  private token: string | null = null;
 
   setUserId(userId: string | null) {
     this.currentUserId = userId;
@@ -38,10 +40,30 @@ class ApiClient {
     return this.currentUserId;
   }
 
+  setToken(token: string | null) {
+    this.token = token;
+    if (token) {
+      localStorage.setItem('landgov_access_token', token);
+    } else {
+      localStorage.removeItem('landgov_access_token');
+    }
+  }
+
+  getToken(): string | null {
+    if (!this.token) {
+      this.token = localStorage.getItem('landgov_access_token');
+    }
+    return this.token;
+  }
+
   private getHeaders(contentType: string | null = 'application/json'): HeadersInit {
     const headers: Record<string, string> = {};
     if (contentType) {
       headers['Content-Type'] = contentType;
+    }
+    const token = this.getToken();
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
     }
     if (this.currentUserId) {
       headers['X-User-Id'] = this.currentUserId;
@@ -65,6 +87,36 @@ class ApiClient {
       throw error;
     }
     return response.json();
+  }
+
+  // --- Authentication Endpoints ---
+  async login(username: string, password: string): Promise<TokenResponse> {
+    const res = await fetch(`${API_BASE}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    const data = await this.handleResponse<TokenResponse>(res);
+    this.setToken(data.access_token);
+    this.setUserId(data.user.id);
+    return data;
+  }
+
+  async getMe(): Promise<User> {
+    const res = await fetch(`${API_BASE}/auth/me`, {
+      headers: this.getHeaders(),
+    });
+    return this.handleResponse<User>(res);
+  }
+
+  async refreshToken(): Promise<TokenResponse> {
+    const res = await fetch(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+    });
+    const data = await this.handleResponse<TokenResponse>(res);
+    this.setToken(data.access_token);
+    return data;
   }
 
   // --- Health Endpoints ---

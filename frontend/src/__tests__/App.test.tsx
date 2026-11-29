@@ -7,6 +7,7 @@ vi.mock('../services/api', () => ({
   api: {
     checkDatabaseHealth: vi.fn().mockResolvedValue({ status: 'healthy', database: 'connected' }),
     setUserId: vi.fn(),
+    login: vi.fn().mockResolvedValue({ access_token: 'mock-jwt-token' }),
     getDocuments: vi.fn().mockResolvedValue({
       total: 1,
       page: 1,

@@ -17,6 +17,9 @@ from typing import Optional
 from fastapi import Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
+from app.core.exceptions import AuthenticationRequiredError, PermissionDeniedError
+from app.core.security import decode_access_token
 from app.database.session import get_db_session
 from app.extraction.service import FieldExtractionService
 from app.models.user import User
@@ -44,21 +47,50 @@ async def get_current_user(
     db: AsyncSession = Depends(get_db_session),
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
 ) -> User:
-    """Resolve the operating user actor from header or default institutional admin.
+    """Resolve the operating user actor from cryptographic Bearer token or test fallback.
 
-    Supports explicit user ID via `X-User-Id` header (for automated testing and services),
-    falling back to the default institutional admin seeded in Phase 2.
+    Enforces cryptographic JWT validation in production. Supports testing fallback
+    only when explicitly enabled via configuration and non-production environments.
 
     Args:
         request: FastAPI HTTP Request.
         db: Database session.
-        x_user_id: Optional UUID header.
+        x_user_id: Optional legacy test header.
 
     Returns:
-        User domain entity.
+        Validated User domain entity.
+
+    Raises:
+        AuthenticationRequiredError: When unauthenticated or token is invalid/expired.
     """
+    settings = get_settings()
     user_repo = UserRepository(db)
 
+    # 1. Primary: Cryptographic Bearer Token Validation
+    auth_header = request.headers.get("Authorization")
+    if auth_header and auth_header.startswith("Bearer "):
+        token = auth_header[7:].strip()
+        payload = decode_access_token(token)
+        user_id_str = payload.get("sub")
+        if not user_id_str:
+            raise AuthenticationRequiredError("Token payload missing subject UUID.")
+
+        try:
+            target_id = uuid.UUID(user_id_str)
+            user = await user_repo.get_by_id(target_id)
+            if not user or not user.is_active:
+                raise AuthenticationRequiredError("User account not found or deactivated.")
+            return user
+        except ValueError as exc:
+            raise AuthenticationRequiredError("Invalid subject UUID in token.") from exc
+
+    # 2. Hardened Production Guard: Reject all unauthenticated requests
+    if not settings.ALLOW_INSECURE_TEST_FALLBACK or settings.APP_ENV not in ("testing", "development"):
+        raise AuthenticationRequiredError(
+            "Authentication required. Please provide a valid Bearer token in the Authorization header."
+        )
+
+    # 3. Development / Test Fallback (Backward Compatibility for existing test suites)
     if x_user_id:
         try:
             target_id = uuid.UUID(x_user_id)
@@ -68,12 +100,12 @@ async def get_current_user(
         except ValueError:
             pass
 
-    # Fallback to seeded default administrator
+    # Fallback to seeded default administrator in test environment
     admin_user = await user_repo.get_by_username("admin")
     if admin_user:
         return admin_user
 
-    # If no users exist, provision a system fallback administrator
+    # If no users exist in test database, provision fallback
     fallback_admin = User(
         username="admin",
         email="admin@landgov.internal",
@@ -83,6 +115,23 @@ async def get_current_user(
         department="Central Land Governance Administration",
     )
     return await user_repo.create(fallback_admin)
+
+
+def require_role(*allowed_roles: str):
+    """FastAPI dependency provider enforcing Role-Based Access Control (RBAC)."""
+
+    async def role_checker(current_user: User = Depends(get_current_user)) -> User:
+        allowed_set = {r.upper() for r in allowed_roles}
+        user_role = (current_user.role or "").upper()
+        if user_role not in allowed_set:
+            raise PermissionDeniedError(
+                role=user_role,
+                action="access_endpoint",
+                message=f"Access denied. User role '{user_role}' is not authorized. Required: {', '.join(sorted(allowed_set))}.",
+            )
+        return current_user
+
+    return role_checker
 
 
 async def get_processing_service(

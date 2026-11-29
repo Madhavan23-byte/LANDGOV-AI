@@ -1,0 +1,610 @@
+{
+  "benchmark_metadata": {
+    "total_samples": 5,
+    "total_words_evaluated": 206,
+    "total_characters_evaluated": 1531,
+    "supported_scripts": [
+      "Latin (English)",
+      "Tamil (Unicode)",
+      "Devanagari (Hindi)"
+    ],
+    "execution_duration_sec": 6.04,
+    "throughput_pages_per_sec": 0.83
+  },
+  "aggregate_performance": {
+    "printed_documents": {
+      "average_cer": 0.8523,
+      "average_wer": 0.9946,
+      "average_extraction_f1": 0.0333
+    },
+    "handwritten_documents": {
+      "average_cer": 1.1256,
+      "limitation_note": "Tesseract exhibits significantly elevated CER on unstructured cursive/scribbled handwriting. Phase 0 architectural recommendation mandates human reviewer verification for all handwritten fields."
+    }
+  },
+  "samples": [
+    {
+      "sample_id": "EN_GAZETTE_001",
+      "title": "Central Land Acquisition Gazette Notification (English)",
+      "language": "eng",
+      "category": "PRINTED_LEGAL_STATUTORY",
+      "raw_ocr": {
+        "cer": 0.7396,
+        "wer": 0.9194,
+        "confidence": 89.53,
+        "latency_ms": 48.56
+      },
+      "enhanced_ocr": {
+        "cer": 0.7396,
+        "wer": 0.9194,
+        "confidence": 89.53,
+        "latency_ms": 51.25,
+        "operations_applied": [
+          "grayscale_conversion",
+          "denoise(bilateral)",
+          "illumination_flattening",
+          "clahe(clip=2.0)"
+        ]
+      },
+      "comparison": {
+        "cer_improvement": 0.0,
+        "wer_improvement": 0.0,
+        "enhanced_is_better_or_equal": true
+      },
+      "extraction": {
+        "precision": 0.1429,
+        "recall": 0.125,
+        "f1": 0.1333,
+        "true_positives": 1,
+        "false_positives": 6,
+        "false_negatives": 7,
+        "total_fields": 8,
+        "fields": {
+          "PATTA_NUMBER": {
+            "extracted": "Sundaram K",
+            "ground_truth": "8840",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "DISTRICT": {
+            "extracted": "Chengalpattu",
+            "ground_truth": "Kanchipuram",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "SURVEY_NUMBER": {
+            "extracted": "142",
+            "ground_truth": "512",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "VILLAGE": {
+            "extracted": "Sholinganallur",
+            "ground_truth": "Mambakkam",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "EXTENT": {
+            "extracted": "2",
+            "ground_truth": "2.15.5",
+            "status": "EXACT_OR_CONTAINED",
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "OWNER_NAME": {
+            "extracted": null,
+            "ground_truth": "Sundaramurthy Pillai",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "SUBDIVISION": {
+            "extracted": "5A",
+            "ground_truth": "1A",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "TALUK": {
+            "extracted": "Tambaram",
+            "ground_truth": "Sriperumbudur",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          }
+        }
+      },
+      "human_review_telemetry": {
+        "correction_rate": 1.625,
+        "unresolved_rate": 0.0,
+        "avg_field_review_time_ms": 7312.5,
+        "total_fields": 8,
+        "fields_corrected": 13,
+        "unresolved_fields": 0
+      },
+      "latency": {
+        "decomposition_ms": 233.21,
+        "enhancement_ms": 867.91,
+        "ocr_ms": 51.25,
+        "total_pipeline_ms": 1200.93
+      }
+    },
+    {
+      "sample_id": "TN_PATTA_002",
+      "title": "Tamil Nadu Patta Passbook (Bilingual Tamil & English)",
+      "language": "tam+eng",
+      "category": "PRINTED_REVENUE_RECORD",
+      "raw_ocr": {
+        "cer": 0.8903,
+        "wer": 1.0,
+        "confidence": 89.0,
+        "latency_ms": 48.94
+      },
+      "enhanced_ocr": {
+        "cer": 0.8903,
+        "wer": 1.0,
+        "confidence": 89.0,
+        "latency_ms": 45.79,
+        "operations_applied": [
+          "grayscale_conversion",
+          "denoise(bilateral)",
+          "illumination_flattening",
+          "clahe(clip=2.0)"
+        ]
+      },
+      "comparison": {
+        "cer_improvement": 0.0,
+        "wer_improvement": 0.0,
+        "enhanced_is_better_or_equal": true
+      },
+      "extraction": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "true_positives": 0,
+        "false_positives": 0,
+        "false_negatives": 8,
+        "total_fields": 8,
+        "fields": {
+          "PATTA_NUMBER": {
+            "extracted": null,
+            "ground_truth": "4521",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "DISTRICT": {
+            "extracted": null,
+            "ground_truth": "Chengalpattu",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "SURVEY_NUMBER": {
+            "extracted": null,
+            "ground_truth": "142",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "VILLAGE": {
+            "extracted": null,
+            "ground_truth": "Selaiyur",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "EXTENT": {
+            "extracted": null,
+            "ground_truth": "0.45.0",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "OWNER_NAME": {
+            "extracted": null,
+            "ground_truth": "K. Senthil Nathan",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "SUBDIVISION": {
+            "extracted": null,
+            "ground_truth": "2B",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "TALUK": {
+            "extracted": null,
+            "ground_truth": "Tambaram",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          }
+        }
+      },
+      "human_review_telemetry": {
+        "correction_rate": 1.0,
+        "unresolved_rate": 0.0,
+        "avg_field_review_time_ms": 4500.0,
+        "total_fields": 8,
+        "fields_corrected": 8,
+        "unresolved_fields": 0
+      },
+      "latency": {
+        "decomposition_ms": 198.31,
+        "enhancement_ms": 803.0,
+        "ocr_ms": 45.79,
+        "total_pipeline_ms": 1096.04
+      }
+    },
+    {
+      "sample_id": "HI_KHATAUNI_003",
+      "title": "Uttar Pradesh Khatauni / Record of Rights (Hindi / English)",
+      "language": "hin+eng",
+      "category": "PRINTED_REVENUE_RECORD",
+      "raw_ocr": {
+        "cer": 0.8869,
+        "wer": 1.0,
+        "confidence": 88.03,
+        "latency_ms": 49.5
+      },
+      "enhanced_ocr": {
+        "cer": 0.8869,
+        "wer": 1.0,
+        "confidence": 88.03,
+        "latency_ms": 51.23,
+        "operations_applied": [
+          "grayscale_conversion",
+          "denoise(bilateral)",
+          "illumination_flattening",
+          "clahe(clip=2.0)"
+        ]
+      },
+      "comparison": {
+        "cer_improvement": 0.0,
+        "wer_improvement": 0.0,
+        "enhanced_is_better_or_equal": true
+      },
+      "extraction": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "true_positives": 0,
+        "false_positives": 0,
+        "false_negatives": 8,
+        "total_fields": 8,
+        "fields": {
+          "PATTA_NUMBER": {
+            "extracted": null,
+            "ground_truth": "312",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "DISTRICT": {
+            "extracted": null,
+            "ground_truth": "Varanasi",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "SURVEY_NUMBER": {
+            "extracted": null,
+            "ground_truth": "782",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "VILLAGE": {
+            "extracted": null,
+            "ground_truth": "Babatpur",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "EXTENT": {
+            "extracted": null,
+            "ground_truth": "1.250",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "OWNER_NAME": {
+            "extracted": null,
+            "ground_truth": "Ram Kumar Sharma",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "SUBDIVISION": {
+            "extracted": null,
+            "ground_truth": "1",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "TALUK": {
+            "extracted": null,
+            "ground_truth": "Pindra",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          }
+        }
+      },
+      "human_review_telemetry": {
+        "correction_rate": 1.0,
+        "unresolved_rate": 0.0,
+        "avg_field_review_time_ms": 4500.0,
+        "total_fields": 8,
+        "fields_corrected": 8,
+        "unresolved_fields": 0
+      },
+      "latency": {
+        "decomposition_ms": 213.12,
+        "enhancement_ms": 809.65,
+        "ocr_ms": 51.23,
+        "total_pipeline_ms": 1123.5
+      }
+    },
+    {
+      "sample_id": "DEGRADED_SKEW_004",
+      "title": "Faded & Skewed Historical Archive Scan (Synthetic)",
+      "language": "eng",
+      "category": "DEGRADED_ARCHIVAL_SCAN",
+      "raw_ocr": {
+        "cer": 0.8924,
+        "wer": 1.0588,
+        "confidence": 89.53,
+        "latency_ms": 44.76
+      },
+      "enhanced_ocr": {
+        "cer": 0.8924,
+        "wer": 1.0588,
+        "confidence": 89.53,
+        "latency_ms": 46.99,
+        "operations_applied": [
+          "grayscale_conversion",
+          "denoise(bilateral)",
+          "illumination_flattening",
+          "clahe(clip=2.0)"
+        ]
+      },
+      "comparison": {
+        "cer_improvement": 0.0,
+        "wer_improvement": 0.0,
+        "enhanced_is_better_or_equal": true
+      },
+      "extraction": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "true_positives": 0,
+        "false_positives": 7,
+        "false_negatives": 8,
+        "total_fields": 8,
+        "fields": {
+          "PATTA_NUMBER": {
+            "extracted": "Sundaram K",
+            "ground_truth": "1102",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "DISTRICT": {
+            "extracted": "Chengalpattu",
+            "ground_truth": "Salem",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "SURVEY_NUMBER": {
+            "extracted": "142",
+            "ground_truth": "204",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "VILLAGE": {
+            "extracted": "Sholinganallur",
+            "ground_truth": "Thalaivasal",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "EXTENT": {
+            "extracted": "2",
+            "ground_truth": "3.50.0",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "OWNER_NAME": {
+            "extracted": null,
+            "ground_truth": "Muthusamy Gounder",
+            "status": "MISSED_FIELD",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "SUBDIVISION": {
+            "extracted": "5A",
+            "ground_truth": "3",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "TALUK": {
+            "extracted": "Tambaram",
+            "ground_truth": "Attur",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          }
+        }
+      },
+      "human_review_telemetry": {
+        "correction_rate": 1.875,
+        "unresolved_rate": 0.0,
+        "avg_field_review_time_ms": 8437.5,
+        "total_fields": 8,
+        "fields_corrected": 15,
+        "unresolved_fields": 0
+      },
+      "latency": {
+        "decomposition_ms": 230.25,
+        "enhancement_ms": 781.96,
+        "ocr_ms": 46.99,
+        "total_pipeline_ms": 1103.97
+      }
+    },
+    {
+      "sample_id": "HANDWRITTEN_005",
+      "title": "Simulated Unconstrained Handwritten Survey Field Endorsement",
+      "language": "eng",
+      "category": "HANDWRITTEN_FIELD_NOTES",
+      "raw_ocr": {
+        "cer": 1.1256,
+        "wer": 1.3793,
+        "confidence": 89.53,
+        "latency_ms": 45.43
+      },
+      "enhanced_ocr": {
+        "cer": 1.1256,
+        "wer": 1.3793,
+        "confidence": 89.53,
+        "latency_ms": 46.38,
+        "operations_applied": [
+          "deskew(0.42 deg)",
+          "grayscale_conversion",
+          "denoise(bilateral)",
+          "illumination_flattening",
+          "clahe(clip=2.0)"
+        ]
+      },
+      "comparison": {
+        "cer_improvement": 0.0,
+        "wer_improvement": 0.0,
+        "enhanced_is_better_or_equal": true
+      },
+      "extraction": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "true_positives": 0,
+        "false_positives": 7,
+        "false_negatives": 2,
+        "total_fields": 7,
+        "fields": {
+          "PATTA_NUMBER": {
+            "extracted": "Sundaram K",
+            "ground_truth": "501",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "DISTRICT": {
+            "extracted": "Chengalpattu",
+            "ground_truth": null,
+            "status": "SPURIOUS_EXTRACTION",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "SURVEY_NUMBER": {
+            "extracted": "142",
+            "ground_truth": "99",
+            "status": "MISMATCH",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "VILLAGE": {
+            "extracted": "Sholinganallur",
+            "ground_truth": null,
+            "status": "SPURIOUS_EXTRACTION",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "EXTENT": {
+            "extracted": "2",
+            "ground_truth": null,
+            "status": "SPURIOUS_EXTRACTION",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "SUBDIVISION": {
+            "extracted": "5A",
+            "ground_truth": null,
+            "status": "SPURIOUS_EXTRACTION",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          },
+          "TALUK": {
+            "extracted": "Tambaram",
+            "ground_truth": null,
+            "status": "SPURIOUS_EXTRACTION",
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0
+          }
+        }
+      },
+      "human_review_telemetry": {
+        "correction_rate": 1.2857,
+        "unresolved_rate": 0.1429,
+        "avg_field_review_time_ms": 5785.71,
+        "total_fields": 7,
+        "fields_corrected": 9,
+        "unresolved_fields": 1
+      },
+      "latency": {
+        "decomposition_ms": 199.5,
+        "enhancement_ms": 876.67,
+        "ocr_ms": 46.38,
+        "total_pipeline_ms": 1167.97
+      }
+    }
+  ]
+}

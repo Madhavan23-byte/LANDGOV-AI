@@ -16,6 +16,13 @@ export interface User {
   is_active: boolean;
 }
 
+export interface TokenResponse {
+  access_token: string;
+  token_type: string;
+  expires_in_seconds: number;
+  user: User;
+}
+
 export type DocumentStatus =
   | 'UPLOADED'
   | 'DECOMPOSED'

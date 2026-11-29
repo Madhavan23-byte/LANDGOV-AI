@@ -397,14 +397,14 @@ class ReviewService:
                 decision = (item.decision or "CORRECT").strip().upper()
 
                 if decision in ("APPROVE", "ACCEPTED"):
-                    # Accept machine-extracted value
+                    # Accept machine-extracted value or preserve existing human correction
                     existing_vf = await self.verified_repo.get_by_extracted_field_id(
                         ef.id
                     )
                     if existing_vf:
-                        existing_vf.verified_value = ef.raw_field_value
-                        existing_vf.previous_value = None
-                        existing_vf.is_altered_by_human = False
+                        if not existing_vf.is_altered_by_human:
+                            existing_vf.verified_value = ef.raw_field_value
+                            existing_vf.previous_value = None
                         existing_vf.review_record_id = review_record.id
                         existing_vf.verified_at = datetime.now(timezone.utc)
                     else:

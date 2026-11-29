@@ -8,6 +8,7 @@ mounted on the application under the configured API_V1_PREFIX.
 from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
+    auth,
     documents,
     fields,
     health,
@@ -19,6 +20,9 @@ from app.api.v1.endpoints import (
 )
 
 api_v1_router = APIRouter()
+
+# Authentication endpoints: /api/v1/auth/login, /api/v1/auth/me, /api/v1/auth/refresh
+api_v1_router.include_router(auth.router)
 
 # Health check endpoints: /api/v1/health, /api/v1/health/database
 api_v1_router.include_router(health.router)

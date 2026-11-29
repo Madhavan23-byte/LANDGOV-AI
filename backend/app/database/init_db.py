@@ -15,10 +15,47 @@ from typing import List
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.security import hash_password
 from app.models.document import DocumentSource
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
+
+# Default institutional users representing each core role
+DEFAULT_USERS: List[dict] = [
+    {
+        "username": "admin",
+        "email": "admin@landgov.internal",
+        "plain_password": "Admin@LandGov2026!",
+        "full_name": "LandGov System Administrator",
+        "role": "ADMIN",
+        "department": "Land Governance & Administration",
+    },
+    {
+        "username": "revenue_officer",
+        "email": "officer@landgov.internal",
+        "plain_password": "Officer@LandGov2026!",
+        "full_name": "Senior Revenue Officer Tahsildar",
+        "role": "REVENUE_OFFICER",
+        "department": "Taluk Revenue Administration",
+    },
+    {
+        "username": "reviewer",
+        "email": "reviewer@landgov.internal",
+        "plain_password": "Reviewer@LandGov2026!",
+        "full_name": "Verification Officer Raman",
+        "role": "REVIEWER",
+        "department": "Revenue Verification Wing",
+    },
+    {
+        "username": "auditor",
+        "email": "auditor@landgov.internal",
+        "plain_password": "Auditor@LandGov2026!",
+        "full_name": "Statutory Auditor Sharma",
+        "role": "AUDITOR",
+        "department": "Comptroller & Auditor General",
+    },
+]
 
 # Default institutional document sources from Phase 0 Data Source Registry
 DEFAULT_SOURCES: List[dict] = [
@@ -66,19 +103,25 @@ async def seed_initial_data(session: AsyncSession) -> None:
             session.add(source)
             logger.info("Seeded document source: %s", src["source_name"])
 
-    # 2. Seed initial admin user if no users exist
-    user_stmt = select(User).limit(1)
-    has_user = (await session.execute(user_stmt)).scalars().first()
-    if not has_user:
-        admin_user = User(
-            username="admin",
-            email="admin@landgov.internal",
-            hashed_password="placeholder_hash_pending_auth",
-            full_name="LandGov System Administrator",
-            role="ADMIN",
-            department="Land Governance & Administration",
-        )
-        session.add(admin_user)
-        logger.info("Seeded initial system admin user: admin")
+    # 2. Seed default institutional accounts
+    for u_spec in DEFAULT_USERS:
+        stmt = select(User).where(User.username == u_spec["username"])
+        existing_u = (await session.execute(stmt)).scalars().first()
+        if not existing_u:
+            hashed_pw = hash_password(u_spec["plain_password"])
+            user_obj = User(
+                username=u_spec["username"],
+                email=u_spec["email"],
+                hashed_password=hashed_pw,
+                full_name=u_spec["full_name"],
+                role=u_spec["role"],
+                department=u_spec["department"],
+                is_active=True,
+            )
+            session.add(user_obj)
+            logger.info("Seeded institutional user: %s (role: %s)", u_spec["username"], u_spec["role"])
+        elif existing_u.hashed_password in ("placeholder_hash_pending_auth", "bcrypt_placeholder_admin"):
+            existing_u.hashed_password = hash_password(u_spec["plain_password"])
+            logger.info("Updated password hash for institutional user: %s", u_spec["username"])
 
     await session.flush()
