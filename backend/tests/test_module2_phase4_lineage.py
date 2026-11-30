@@ -1292,33 +1292,236 @@ class TestPhase41LegalAndAnalyticalIntegrity:
     def test_bsa_170_pending_proceedings_attribution(self):
         """
         Verify BSA Section 170(2) savings clause:
-        - When proceeding_filing_date is before 1 July 2024 (e.g. 2024-06-15), IEA Section 90 is applied.
-        - When proceeding_status is PENDING_PRE_JULY_2024, IEA Section 90 is applied.
+        - When proceeding is verified as pending immediately before 1 July 2024, IEA Section 90 applies.
+        - Filing date before 1 July 2024 alone does NOT confer IEA Section 90 without verified pending status.
         """
         detector = LineageGapDetector()
         tx = DummyTx(tx_date=datetime.date(2010, 1, 1))
 
-        # Test via proceeding_filing_date before July 1, 2024
-        findings1 = detector.evaluate_search_window(
+        # Verified pending status at commencement -> IEA 1872 Section 90 applies
+        findings_verified = detector.evaluate_search_window(
+            transactions=[tx],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+            proceeding_status="PENDING_IMMEDIATELY_BEFORE_2024_07_01",
+            proceeding_filing_date=datetime.date(2024, 6, 15),
+            proceeding_evidence={
+                "source": "DISTRICT_COURT_RECORD",
+                "verification_status": "VERIFIED",
+                "case_number": "OS 104/2024",
+                "reviewer_decision": "CONFIRMED_PENDING_AT_COMMENCEMENT",
+            },
+        )
+        gap_verified = next(f for f in findings_verified if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap_verified.evidence_context["evidentiary_regime"] == "IEA_1872_SEC_90"
+        assert gap_verified.evidence_context["evidentiary_regime_status"] == "CONFIRMED"
+        assert gap_verified.evidence_context["proceeding_evidence"]["is_pending_at_commencement"] is True
+        assert gap_verified.evidence_context["proceeding_evidence"]["verification_status"] == "VERIFIED"
+
+        # Pre-July filing date ALONE without verified pending status -> LEGAL_REGIME_REQUIRES_REVIEW
+        findings_filing_only = detector.evaluate_search_window(
             transactions=[tx],
             search_window_years=30,
             reference_date=datetime.date(2025, 1, 1),
             proceeding_filing_date=datetime.date(2024, 6, 15),
+            proceeding_status=None,
         )
-        gap1 = next(f for f in findings1 if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
-        assert gap1.evidence_context["evidentiary_regime"] == "IEA_1872_SEC_90"
-        assert gap1.evidence_context["evidentiary_regime_status"] == "CONFIRMED"
+        gap_filing_only = next(f for f in findings_filing_only if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap_filing_only.evidence_context["evidentiary_regime"] == "LEGAL_REGIME_REQUIRES_REVIEW"
+        assert gap_filing_only.evidence_context["evidentiary_regime_status"] == "REQUIRES_REVIEW"
+        assert "cannot be inferred from filing date alone" in gap_filing_only.evidence_context["evidentiary_statute_context"]
 
-        # Test via proceeding_status
-        findings2 = detector.evaluate_search_window(
+    def test_phase43_pre_july_filing_pending_at_commencement(self):
+        """Regression Test 1: Pre-July filing, verified pending at commencement."""
+        detector = LineageGapDetector()
+        tx = DummyTx(tx_date=datetime.date(2010, 1, 1))
+
+        findings = detector.evaluate_search_window(
             transactions=[tx],
             search_window_years=30,
             reference_date=datetime.date(2025, 1, 1),
-            proceeding_status="PENDING_PRE_JULY_2024",
+            proceeding_filing_date=datetime.date(2023, 5, 10),
+            proceeding_status="PENDING_IMMEDIATELY_BEFORE_2024_07_01",
+            proceeding_evidence={
+                "source": "CIVIL_COURT_CHENGALPATTU",
+                "verification_status": "VERIFIED",
+                "case_number": "OS 45/2023",
+                "reviewer_decision": "CONFIRMED_PENDING_BEFORE_JULY_2024",
+            },
         )
-        gap2 = next(f for f in findings2 if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
-        assert gap2.evidence_context["evidentiary_regime"] == "IEA_1872_SEC_90"
-        assert gap2.evidence_context["evidentiary_regime_status"] == "CONFIRMED"
+        gap = next(f for f in findings if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap.evidence_context["evidentiary_regime"] == "IEA_1872_SEC_90"
+        assert gap.evidence_context["evidentiary_regime_status"] == "CONFIRMED"
+        ev = gap.evidence_context["proceeding_evidence"]
+        assert ev["is_pending_at_commencement"] is True
+        assert ev["verification_status"] == "VERIFIED"
+        assert ev["case_number"] == "OS 45/2023"
+        assert ev["reviewer_decision"] == "CONFIRMED_PENDING_BEFORE_JULY_2024"
+
+    def test_phase43_pre_july_filing_concluded_before_commencement(self):
+        """Regression Test 2: Pre-July filing, concluded before commencement."""
+        detector = LineageGapDetector()
+        tx = DummyTx(tx_date=datetime.date(2010, 1, 1))
+
+        findings = detector.evaluate_search_window(
+            transactions=[tx],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+            proceeding_filing_date=datetime.date(2020, 1, 15),
+            proceeding_disposal_date=datetime.date(2023, 11, 20),
+            proceeding_status="CONCLUDED_BEFORE_2024_07_01",
+            proceeding_evidence={
+                "source": "ECOURTS_CASE_STATUS",
+                "verification_status": "VERIFIED",
+                "case_number": "OS 12/2020",
+                "reviewer_decision": "DISPOSED_PRIOR_TO_COMMENCEMENT",
+            },
+        )
+        gap = next(f for f in findings if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap.evidence_context["evidentiary_regime"] == "LEGAL_REGIME_REQUIRES_REVIEW"
+        assert gap.evidence_context["evidentiary_regime_status"] == "REQUIRES_REVIEW"
+        assert "concluded prior to 1 July 2024" in gap.evidence_context["evidentiary_statute_context"]
+        ev = gap.evidence_context["proceeding_evidence"]
+        assert ev["is_pending_at_commencement"] is False
+        assert ev["disposal_date"] == "2023-11-20"
+
+    def test_phase43_pre_july_filing_unknown_pending_status(self):
+        """Regression Test 3: Pre-July filing, unknown or unverified pending status."""
+        detector = LineageGapDetector()
+        tx = DummyTx(tx_date=datetime.date(2010, 1, 1))
+
+        # Subcase 3a: Filing date provided, status is None
+        findings_none = detector.evaluate_search_window(
+            transactions=[tx],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+            proceeding_filing_date=datetime.date(2024, 3, 1),
+            proceeding_status=None,
+        )
+        gap_none = next(f for f in findings_none if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap_none.evidence_context["evidentiary_regime"] == "LEGAL_REGIME_REQUIRES_REVIEW"
+        assert gap_none.evidence_context["evidentiary_regime_status"] == "REQUIRES_REVIEW"
+        assert "cannot be inferred from filing date alone" in gap_none.evidence_context["evidentiary_statute_context"]
+
+        # Subcase 3b: Status UNKNOWN and verification_status UNVERIFIED
+        findings_unverified = detector.evaluate_search_window(
+            transactions=[tx],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+            proceeding_filing_date=datetime.date(2024, 2, 10),
+            proceeding_status="UNKNOWN",
+            proceeding_evidence={"verification_status": "UNVERIFIED"},
+        )
+        gap_unverif = next(f for f in findings_unverified if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap_unverif.evidence_context["evidentiary_regime"] == "LEGAL_REGIME_REQUIRES_REVIEW"
+        assert gap_unverif.evidence_context["evidentiary_regime_status"] == "REQUIRES_REVIEW"
+
+    def test_phase43_post_july_initiation(self):
+        """Regression Test 4: Post-July initiation."""
+        detector = LineageGapDetector()
+        tx = DummyTx(tx_date=datetime.date(2010, 1, 1))
+
+        findings = detector.evaluate_search_window(
+            transactions=[tx],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+            proceeding_filing_date=datetime.date(2024, 8, 10),
+            proceeding_status="INITIATED_ON_OR_AFTER_2024_07_01",
+            proceeding_evidence={
+                "source": "HIGH_COURT_COMMERCIAL_DIVISION",
+                "verification_status": "VERIFIED",
+                "case_number": "CS 112/2024",
+                "reviewer_decision": "CONFIRMED_POST_COMMENCEMENT",
+            },
+        )
+        gap = next(f for f in findings if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap.evidence_context["evidentiary_regime"] == "BSA_2023_SEC_92"
+        assert gap.evidence_context["evidentiary_regime_status"] == "CONFIRMED"
+        ev = gap.evidence_context["proceeding_evidence"]
+        assert ev["is_pending_at_commencement"] is False
+        assert ev["case_number"] == "CS 112/2024"
+
+    def test_phase43_conflicting_dates_and_status(self):
+        """Regression Test 5: Conflicting dates and status."""
+        detector = LineageGapDetector()
+        tx = DummyTx(tx_date=datetime.date(2010, 1, 1))
+
+        # Conflict 1: Filing date August 2024, but claims pending immediately before July 2024
+        f1 = detector.evaluate_search_window(
+            transactions=[tx],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+            proceeding_filing_date=datetime.date(2024, 8, 15),
+            proceeding_status="PENDING_IMMEDIATELY_BEFORE_2024_07_01",
+        )
+        gap1 = next(f for f in f1 if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap1.evidence_context["evidentiary_regime"] == "LEGAL_REGIME_REQUIRES_REVIEW"
+        assert gap1.evidence_context["evidentiary_regime_status"] == "CONFLICT_DETECTED"
+        assert "Conflicting proceeding facts detected" in gap1.evidence_context["evidentiary_statute_context"]
+
+        # Conflict 2: Filing date 2023, but status says initiated on/after July 2024
+        f2 = detector.evaluate_search_window(
+            transactions=[tx],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+            proceeding_filing_date=datetime.date(2023, 1, 1),
+            proceeding_status="INITIATED_ON_OR_AFTER_2024_07_01",
+        )
+        gap2 = next(f for f in f2 if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap2.evidence_context["evidentiary_regime"] == "LEGAL_REGIME_REQUIRES_REVIEW"
+        assert gap2.evidence_context["evidentiary_regime_status"] == "CONFLICT_DETECTED"
+
+        # Conflict 3: Disposal date May 2023, but status claims pending immediately before July 2024
+        f3 = detector.evaluate_search_window(
+            transactions=[tx],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+            proceeding_filing_date=datetime.date(2022, 1, 1),
+            proceeding_disposal_date=datetime.date(2023, 5, 1),
+            proceeding_status="PENDING_IMMEDIATELY_BEFORE_2024_07_01",
+        )
+        gap3 = next(f for f in f3 if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap3.evidence_context["evidentiary_regime"] == "LEGAL_REGIME_REQUIRES_REVIEW"
+        assert gap3.evidence_context["evidentiary_regime_status"] == "CONFLICT_DETECTED"
+
+        # Conflict 4: Verification status is DISPUTED
+        f4 = detector.evaluate_search_window(
+            transactions=[tx],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+            proceeding_filing_date=datetime.date(2023, 1, 1),
+            proceeding_status="PENDING_IMMEDIATELY_BEFORE_2024_07_01",
+            proceeding_evidence={"verification_status": "DISPUTED"},
+        )
+        gap4 = next(f for f in f4 if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap4.evidence_context["evidentiary_regime"] == "LEGAL_REGIME_REQUIRES_REVIEW"
+        assert gap4.evidence_context["evidentiary_regime_status"] == "CONFLICT_DETECTED"
+
+    def test_phase43_missing_proceeding_information_and_execution_date_independence(self):
+        """Regression Test 6: Missing proceeding information and execution date independence."""
+        detector = LineageGapDetector()
+
+        # Ancient deed (1960), independence of execution date
+        tx_1960 = DummyTx(tx_date=datetime.date(1960, 1, 1))
+        f_1960 = detector.evaluate_search_window(
+            transactions=[tx_1960],
+            search_window_years=70,
+            reference_date=datetime.date(2025, 1, 1),
+        )
+        gap_1960 = next(f for f in f_1960 if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap_1960.evidence_context["evidentiary_regime"] == "LEGAL_REGIME_REQUIRES_REVIEW"
+        assert gap_1960.evidence_context["evidentiary_regime_status"] == "REQUIRES_REVIEW"
+
+        # Post-2024 deed (2025), independence of execution date
+        tx_2025 = DummyTx(tx_date=datetime.date(2025, 5, 1))
+        f_2025 = detector.evaluate_search_window(
+            transactions=[tx_2025],
+            search_window_years=5,
+            reference_date=datetime.date(2026, 1, 1),
+        )
+        gap_2025 = next(f for f in f_2025 if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap_2025.evidence_context["evidentiary_regime"] == "LEGAL_REGIME_REQUIRES_REVIEW"
+        assert gap_2025.evidence_context["evidentiary_regime_status"] == "REQUIRES_REVIEW"
 
     def test_bsa_170_post_july_2024_proceedings_attribution(self):
         """
@@ -1708,3 +1911,5 @@ class TestPhase41LegalAndAnalyticalIntegrity:
         ctx = root_gaps[0].get("evidence_context", {})
         assert ctx.get("evidentiary_regime") == "IEA_1872_SEC_90"
         assert ctx.get("institutional_search_metadata", {}).get("guideline_source") == "STATE_BAR_CONVEYANCING_MANUAL"
+        assert "proceeding_evidence" in ctx
+        assert ctx["proceeding_evidence"]["is_pending_at_commencement"] is True

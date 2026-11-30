@@ -89,6 +89,8 @@ class LineageRelationshipEngine:
         proceeding_status: Optional[str] = None,
         proceeding_filing_date: Optional[datetime.date] = None,
         guideline_context: Optional[Dict[str, Any]] = None,
+        proceeding_disposal_date: Optional[datetime.date] = None,
+        proceeding_evidence: Optional[Dict[str, Any]] = None,
     ) -> LineageSynthesizeResult:
         """
         Synthesize candidate lineage relationships and evaluate title gaps for a property.
@@ -98,9 +100,11 @@ class LineageRelationshipEngine:
             search_window_years: Investigation search window in years (default: 30).
             reference_date: Cutoff reference date (defaults to today).
             extent_discrepancy_threshold: Configurable threshold for extent discrepancies.
-            proceeding_status: BSA Sec 170(2) transitional context (PENDING_PRE_JULY_2024 / INITIATED_ON_OR_AFTER_JULY_2024).
+            proceeding_status: BSA Sec 170(2) transitional context (PENDING_IMMEDIATELY_BEFORE_2024_07_01 / INITIATED_ON_OR_AFTER_2024_07_01).
             proceeding_filing_date: Filing date of proceeding for transitional attribution.
             guideline_context: Institutional search practice metadata.
+            proceeding_disposal_date: Disposal/conclusion date of proceeding if concluded.
+            proceeding_evidence: Detailed provenance metadata for proceeding and classification.
 
         Returns:
             LineageSynthesizeResult summarizing newly synthesized edges and gap findings.
@@ -121,6 +125,8 @@ class LineageRelationshipEngine:
                 proceeding_status=proceeding_status,
                 proceeding_filing_date=proceeding_filing_date,
                 guideline_context=guideline_context,
+                proceeding_disposal_date=proceeding_disposal_date,
+                proceeding_evidence=proceeding_evidence,
             )
             return LineageSynthesizeResult(
                 property_id=property_id,
@@ -334,6 +340,8 @@ class LineageRelationshipEngine:
             proceeding_status=proceeding_status,
             proceeding_filing_date=proceeding_filing_date,
             guideline_context=guideline_context,
+            proceeding_disposal_date=proceeding_disposal_date,
+            proceeding_evidence=proceeding_evidence,
         )
         missing_link_findings = self._gap_detector.detect_missing_links(
             transactions=transactions,

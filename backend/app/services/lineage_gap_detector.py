@@ -90,6 +90,8 @@ class LineageGapDetector:
         proceeding_status: Optional[str] = None,
         proceeding_filing_date: Optional[datetime.date] = None,
         guideline_context: Optional[Dict[str, Any]] = None,
+        proceeding_disposal_date: Optional[datetime.date] = None,
+        proceeding_evidence: Optional[Dict[str, Any]] = None,
     ) -> List[GapFinding]:
         """
         Evaluate whether the documentary chain covers the requested search window.
@@ -99,9 +101,13 @@ class LineageGapDetector:
             search_window_years: Number of years to investigate (default: 30).
             reference_date: Reference end date (defaults to today).
             proceeding_status: Legal proceeding status under BSA 2023 Sec 170(2)
-                ("PENDING_PRE_JULY_2024", "INITIATED_ON_OR_AFTER_JULY_2024", or None).
+                ("PENDING_IMMEDIATELY_BEFORE_2024_07_01", "INITIATED_ON_OR_AFTER_2024_07_01",
+                 "CONCLUDED_BEFORE_2024_07_01", or None).
             proceeding_filing_date: Filing date of relevant proceeding.
             guideline_context: Metadata for institutional search guidelines.
+            proceeding_disposal_date: Disposal/conclusion date of proceeding if concluded.
+            proceeding_evidence: Dictionary containing evidence provenance (source, verification_status,
+                case_number, reviewer_decision, etc.).
 
         Returns:
             List of GapFinding objects related to window coverage and gaps.
@@ -122,34 +128,147 @@ class LineageGapDetector:
         guideline_meta["search_window_years"] = search_window_years
         guideline_meta["is_statutory_mandate"] = False
 
+        # Extract proceeding evidence attributes
+        ev_dict = dict(proceeding_evidence or {})
+        status = proceeding_status or ev_dict.get("proceeding_status")
+        filing_date = proceeding_filing_date or ev_dict.get("filing_date") or ev_dict.get("proceeding_filing_date")
+        disposal_date = proceeding_disposal_date or ev_dict.get("disposal_date") or ev_dict.get("proceeding_disposal_date")
+        verification_status = ev_dict.get("verification_status")
+        source = ev_dict.get("source") or ev_dict.get("proceeding_source")
+        case_number = ev_dict.get("case_number")
+        reviewer_decision = ev_dict.get("reviewer_decision")
+
+        norm_status = str(status).strip().upper() if status else None
+        # Canonicalize status aliases
+        if norm_status == "PENDING_PRE_JULY_2024":
+            norm_status = "PENDING_IMMEDIATELY_BEFORE_2024_07_01"
+        elif norm_status == "INITIATED_ON_OR_AFTER_JULY_2024":
+            norm_status = "INITIATED_ON_OR_AFTER_2024_07_01"
+        elif norm_status == "CONCLUDED_PRE_JULY_2024":
+            norm_status = "CONCLUDED_BEFORE_2024_07_01"
+
+        if verification_status is not None:
+            norm_verif = str(verification_status).strip().upper()
+        elif norm_status in (
+            "PENDING_IMMEDIATELY_BEFORE_2024_07_01",
+            "INITIATED_ON_OR_AFTER_2024_07_01",
+        ):
+            norm_verif = "VERIFIED"
+        else:
+            norm_verif = "UNVERIFIED"
+
         # Determine evidentiary regime under BSA 2023 Section 170(2) transitional provisions:
         # Section 170(2) preserves IEA 1872 strictly for applications, trials, inquiries, investigations,
         # proceedings or appeals pending immediately before 1 July 2024.
-        # It does NOT make instrument execution date the rule for choosing between IEA Sec 90 and BSA Sec 92.
-        # If transitional proceeding context is absent, the system does not guess, returning LEGAL_REGIME_REQUIRES_REVIEW.
-        if proceeding_status == "PENDING_PRE_JULY_2024" or (
-            proceeding_filing_date and proceeding_filing_date < self.BSA_TRANSITIONAL_CUTOFF
+        # A filing date prior to 1 July 2024 alone does NOT establish eligibility.
+        # Pending status at commencement must be verified; never inferred from filing date alone.
+        is_conflict = False
+        conflict_reasons: List[str] = []
+
+        # Check Conflict 1: filing date >= 2024-07-01 but status says pending immediately before 2024-07-01
+        if filing_date and filing_date >= self.BSA_TRANSITIONAL_CUTOFF:
+            if norm_status == "PENDING_IMMEDIATELY_BEFORE_2024_07_01":
+                is_conflict = True
+                conflict_reasons.append(
+                    f"Filing date {filing_date} is on/after 1 July 2024, conflicting with status '{norm_status}'."
+                )
+
+        # Check Conflict 2: filing date < 2024-07-01 but status says initiated on/after 1 July 2024
+        if filing_date and filing_date < self.BSA_TRANSITIONAL_CUTOFF:
+            if norm_status == "INITIATED_ON_OR_AFTER_2024_07_01":
+                is_conflict = True
+                conflict_reasons.append(
+                    f"Filing date {filing_date} is before 1 July 2024, conflicting with status '{norm_status}'."
+                )
+
+        # Check Conflict 3: disposal date < 2024-07-01 but status says pending immediately before 2024-07-01
+        if disposal_date and disposal_date < self.BSA_TRANSITIONAL_CUTOFF:
+            if norm_status == "PENDING_IMMEDIATELY_BEFORE_2024_07_01":
+                is_conflict = True
+                conflict_reasons.append(
+                    f"Disposal date {disposal_date} indicates proceeding concluded before 1 July 2024, conflicting with pending status."
+                )
+
+        # Check Conflict 4: verification status is DISPUTED
+        if norm_verif == "DISPUTED":
+            is_conflict = True
+            conflict_reasons.append("Proceeding facts or pending eligibility are marked DISPUTED.")
+
+        if is_conflict:
+            applicable_regime = "LEGAL_REGIME_REQUIRES_REVIEW"
+            evidentiary_status = "CONFLICT_DETECTED"
+            regime_desc = (
+                "LEGAL_REGIME_REQUIRES_REVIEW: Conflicting proceeding facts detected: "
+                + " ".join(conflict_reasons)
+            )
+            is_pending_at_commencement = False
+        elif (
+            norm_status == "PENDING_IMMEDIATELY_BEFORE_2024_07_01"
+            and norm_verif == "VERIFIED"
+            and (not disposal_date or disposal_date >= self.BSA_TRANSITIONAL_CUTOFF)
+            and (not filing_date or filing_date < self.BSA_TRANSITIONAL_CUTOFF)
         ):
+            # Rule 1: Verified PENDING_IMMEDIATELY_BEFORE_2024_07_01
             applicable_regime = "IEA_1872_SEC_90"
+            evidentiary_status = "CONFIRMED"
             regime_desc = (
                 "Section 90 IEA (Indian Evidence Act, 1872) applies by virtue of Section 170(2) BSA savings "
-                "because this matter relates to a proceeding pending immediately before 1 July 2024."
+                "because this proceeding is verified as pending immediately before 1 July 2024."
             )
-        elif proceeding_status == "INITIATED_ON_OR_AFTER_JULY_2024" or (
-            proceeding_filing_date and proceeding_filing_date >= self.BSA_TRANSITIONAL_CUTOFF
-        ):
+            is_pending_at_commencement = True
+        elif (
+            norm_status == "INITIATED_ON_OR_AFTER_2024_07_01"
+            or (filing_date and filing_date >= self.BSA_TRANSITIONAL_CUTOFF and not norm_status)
+        ) and norm_verif != "DISPUTED":
+            # Rule 2: Verified initiation on or after 1 July 2024
             applicable_regime = "BSA_2023_SEC_92"
+            evidentiary_status = "CONFIRMED"
             regime_desc = (
                 "Section 92 BSA (Bharatiya Sakshya Adhiniyam, 2023) applies as the general evidentiary statute "
                 "for matters/proceedings instituted on or after 1 July 2024."
             )
-        else:
+            is_pending_at_commencement = False
+        elif filing_date and filing_date < self.BSA_TRANSITIONAL_CUTOFF:
+            # Rule 3 & 5: Pre-July filing date without verified pending status at commencement
             applicable_regime = "LEGAL_REGIME_REQUIRES_REVIEW"
+            evidentiary_status = "REQUIRES_REVIEW"
+            is_pending_at_commencement = False
+            if norm_status == "CONCLUDED_BEFORE_2024_07_01" or (
+                disposal_date and disposal_date < self.BSA_TRANSITIONAL_CUTOFF
+            ):
+                regime_desc = (
+                    "LEGAL_REGIME_REQUIRES_REVIEW: Proceeding was filed prior to 1 July 2024 "
+                    f"({filing_date}) but concluded prior to 1 July 2024 (status: '{norm_status}', disposal: {disposal_date}). "
+                    "Section 170(2) BSA preserves IEA only for proceedings pending immediately before 1 July 2024."
+                )
+            else:
+                regime_desc = (
+                    "LEGAL_REGIME_REQUIRES_REVIEW: Proceeding has a pre-July 2024 filing date "
+                    f"({filing_date}), but pending status immediately before 1 July 2024 has not been verified "
+                    f"(status: '{norm_status or 'UNKNOWN'}', verification: '{norm_verif}'). "
+                    "Under Section 170(2) BSA, pending status at commencement cannot be inferred from filing date alone."
+                )
+        else:
+            # Rule 4: Missing or ambiguous facts
+            applicable_regime = "LEGAL_REGIME_REQUIRES_REVIEW"
+            evidentiary_status = "REQUIRES_REVIEW"
+            is_pending_at_commencement = False
             regime_desc = (
-                "LEGAL_REGIME_REQUIRES_REVIEW: Under Section 170(2) BSA 2023, Section 90 IEA applies if an application, "
-                "inquiry, proceeding, or appeal was pending immediately before 1 July 2024; otherwise Section 92 BSA applies. "
-                "The applicable regime cannot be determined from instrument execution date alone without proceeding facts."
+                "LEGAL_REGIME_REQUIRES_REVIEW: Under Section 170(2) BSA 2023, Section 90 IEA applies strictly if "
+                "a proceeding was pending immediately before 1 July 2024; otherwise Section 92 BSA applies. "
+                "The applicable regime cannot be determined without verified proceeding status facts."
             )
+
+        proceeding_evidence_record = {
+            "case_number": case_number,
+            "proceeding_source": source,
+            "filing_date": str(filing_date) if filing_date else None,
+            "disposal_date": str(disposal_date) if disposal_date else None,
+            "proceeding_status": norm_status,
+            "verification_status": norm_verif,
+            "reviewer_decision": reviewer_decision,
+            "is_pending_at_commencement": is_pending_at_commencement,
+        }
 
         if not transactions:
             findings.append(
@@ -168,6 +287,9 @@ class LineageGapDetector:
                         "window_end": str(reference_date),
                         "institutional_search_metadata": guideline_meta,
                         "evidentiary_regime": applicable_regime,
+                        "evidentiary_regime_status": evidentiary_status,
+                        "evidentiary_statute_context": regime_desc,
+                        "proceeding_evidence": proceeding_evidence_record,
                     },
                     recommendation="Procure certified copies of registered deeds and SRO Encumbrance Certificates.",
                 )
@@ -209,12 +331,9 @@ class LineageGapDetector:
                             "institutional_search_metadata": guideline_meta,
                             "applicable_evidence_statute": applicable_regime,
                             "evidentiary_regime": applicable_regime,
-                            "evidentiary_regime_status": (
-                                "CONFIRMED"
-                                if applicable_regime != "LEGAL_REGIME_REQUIRES_REVIEW"
-                                else "REQUIRES_REVIEW"
-                            ),
+                            "evidentiary_regime_status": evidentiary_status,
                             "evidentiary_statute_context": regime_desc,
+                            "proceeding_evidence": proceeding_evidence_record,
                             "statutory_rule_distinction": (
                                 "Section 92 BSA / former Section 90 IEA establishes an evidentiary presumption of proof "
                                 "for documents 30 years old produced from proper custody; it does not mandate a 30-year search window."

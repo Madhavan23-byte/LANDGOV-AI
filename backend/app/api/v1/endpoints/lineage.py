@@ -87,9 +87,14 @@ async def synthesize_lineage(
     property_id: uuid.UUID,
     search_window_years: int = Query(30, ge=1, le=100, description="Evaluation search window in years"),
     extent_discrepancy_threshold: float = Query(5.0, ge=0.1, le=100.0, description="Area discrepancy threshold percentage (defaults to 5.0%)"),
-    proceeding_status: Optional[str] = Query(None, description="Transitional proceeding context: PENDING_PRE_JULY_2024, INITIATED_ON_OR_AFTER_JULY_2024, or None"),
+    proceeding_status: Optional[str] = Query(None, description="Transitional proceeding context: PENDING_IMMEDIATELY_BEFORE_2024_07_01, INITIATED_ON_OR_AFTER_2024_07_01, CONCLUDED_BEFORE_2024_07_01, etc."),
     proceeding_filing_date: Optional[datetime.date] = Query(None, description="Filing date of proceeding to determine BSA Sec 170(2) transitional regime"),
     guideline_source: Optional[str] = Query(None, description="Institutional guideline source (e.g. Customary practice, Bank policy name)"),
+    proceeding_disposal_date: Optional[datetime.date] = Query(None, description="Disposal/conclusion date of proceeding if concluded"),
+    proceeding_verification_status: Optional[str] = Query(None, description="Verification status: VERIFIED, UNVERIFIED, or DISPUTED"),
+    proceeding_source: Optional[str] = Query(None, description="Source/forum of proceeding (e.g. eCourts, District Court)"),
+    proceeding_case_number: Optional[str] = Query(None, description="Court case or proceeding identification number"),
+    reviewer_decision: Optional[str] = Query(None, description="Reviewer decision or classification rationale"),
     current_user=Depends(
         require_role("REVIEWER", "OFFICER", "SUPERVISOR", "ADMIN")
     ),
@@ -98,6 +103,12 @@ async def synthesize_lineage(
     """Synthesize candidate lineage relationships (write operation)."""
     service = _make_lineage_service(db)
     guideline_context = {"guideline_source": guideline_source} if guideline_source else None
+    proceeding_evidence = {
+        "case_number": proceeding_case_number,
+        "source": proceeding_source,
+        "verification_status": proceeding_verification_status,
+        "reviewer_decision": reviewer_decision,
+    }
     result = await service.synthesize_lineage(
         property_id=property_id,
         search_window_years=search_window_years,
@@ -105,6 +116,8 @@ async def synthesize_lineage(
         proceeding_status=proceeding_status,
         proceeding_filing_date=proceeding_filing_date,
         guideline_context=guideline_context,
+        proceeding_disposal_date=proceeding_disposal_date,
+        proceeding_evidence=proceeding_evidence,
     )
     return LineageSynthesizeResponse(
         property_id=result.property_id,
@@ -255,9 +268,14 @@ async def get_property_gap_findings(
     property_id: uuid.UUID,
     search_window_years: int = Query(30, ge=1, le=100, description="Search window duration"),
     extent_discrepancy_threshold: float = Query(5.0, ge=0.1, le=100.0, description="Area discrepancy threshold percentage (defaults to 5.0%)"),
-    proceeding_status: Optional[str] = Query(None, description="Transitional proceeding context: PENDING_PRE_JULY_2024, INITIATED_ON_OR_AFTER_JULY_2024, or None"),
+    proceeding_status: Optional[str] = Query(None, description="Transitional proceeding context: PENDING_IMMEDIATELY_BEFORE_2024_07_01, INITIATED_ON_OR_AFTER_2024_07_01, CONCLUDED_BEFORE_2024_07_01, etc."),
     proceeding_filing_date: Optional[datetime.date] = Query(None, description="Filing date of proceeding to determine BSA Sec 170(2) transitional regime"),
     guideline_source: Optional[str] = Query(None, description="Institutional guideline source (e.g. Customary practice, Bank policy name)"),
+    proceeding_disposal_date: Optional[datetime.date] = Query(None, description="Disposal/conclusion date of proceeding if concluded"),
+    proceeding_verification_status: Optional[str] = Query(None, description="Verification status: VERIFIED, UNVERIFIED, or DISPUTED"),
+    proceeding_source: Optional[str] = Query(None, description="Source/forum of proceeding (e.g. eCourts, District Court)"),
+    proceeding_case_number: Optional[str] = Query(None, description="Court case or proceeding identification number"),
+    reviewer_decision: Optional[str] = Query(None, description="Reviewer decision or classification rationale"),
     _current_user=Depends(
         require_role("VIEWER", "REVIEWER", "OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN", "AUDITOR")
     ),
@@ -266,6 +284,12 @@ async def get_property_gap_findings(
     """Inspect detected title gaps and discrepancies (read-only)."""
     service = _make_lineage_service(db)
     guideline_context = {"guideline_source": guideline_source} if guideline_source else None
+    proceeding_evidence = {
+        "case_number": proceeding_case_number,
+        "source": proceeding_source,
+        "verification_status": proceeding_verification_status,
+        "reviewer_decision": reviewer_decision,
+    }
     findings = await service.get_gap_findings(
         property_id=property_id,
         search_window_years=search_window_years,
@@ -273,6 +297,8 @@ async def get_property_gap_findings(
         proceeding_status=proceeding_status,
         proceeding_filing_date=proceeding_filing_date,
         guideline_context=guideline_context,
+        proceeding_disposal_date=proceeding_disposal_date,
+        proceeding_evidence=proceeding_evidence,
     )
     return [
         {
