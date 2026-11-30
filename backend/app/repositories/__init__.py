@@ -23,6 +23,7 @@ from app.repositories.encumbrance_repo import EncumbranceRepository
 from app.repositories.instrument_repo import InstrumentRepository
 from app.repositories.lineage_repo import LineageRepository
 from app.repositories.property_repo import PropertyRepository
+from app.repositories.reconciliation_repo import ReconciliationRepository
 from app.repositories.user_repo import DocumentSourceRepository, UserRepository
 
 __all__ = [
@@ -43,4 +44,5 @@ __all__ = [
     "InstrumentRepository",
     "LineageRepository",
     "EncumbranceRepository",
+    "ReconciliationRepository",
 ]

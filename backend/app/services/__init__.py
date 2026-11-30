@@ -2,6 +2,7 @@
 
 from app.services.encumbrance_service import EncumbranceService
 from app.services.processing_service import ProcessingService
+from app.services.reconciliation_service import ReconciliationService
 from app.services.review_service import ReviewService
 from app.services.search_service import SearchService
 from app.services.storage_service import StorageService
@@ -12,4 +13,5 @@ __all__ = [
     "SearchService",
     "StorageService",
     "EncumbranceService",
+    "ReconciliationService",
 ]

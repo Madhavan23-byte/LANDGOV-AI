@@ -10,14 +10,15 @@ from fastapi import APIRouter
 from app.api.v1.endpoints import (
     auth,
     documents,
+    encumbrances,
     fields,
     health,
     instruments,
     lineage,
-    encumbrances,
     ocr,
     processing,
     properties,
+    reconciliation,
     reviews,
     search,
     tags,
@@ -63,4 +64,7 @@ api_v1_router.include_router(lineage.router)
 
 # Module 2 Encumbrance matching and liability analysis endpoints: /api/v1/encumbrances
 api_v1_router.include_router(encumbrances.router)
+
+# Module 2 Multi-record reconciliation & cross-verification endpoints: /api/v1/reconciliation
+api_v1_router.include_router(reconciliation.router)
 

@@ -47,6 +47,16 @@ from app.schemas.module2.property import (
     PropertyResponse,
 )
 
+from app.schemas.module2.reconciliation import (
+    EvidenceCoverageSummary,
+    PropertyReconciliationResponse,
+    ReconciliationCrossVerifyRequest,
+    ReconciliationDiscrepancySummary,
+    ReconciliationRecordResponse,
+    ReconciliationResolveRequest,
+    ReconciliationResolveResponse,
+)
+
 __all__ = [
     # Property schemas
     "PropertyCreateRequest",
@@ -88,4 +98,12 @@ __all__ = [
     "PropertyEncumbranceAnalysisResponse",
     "ECLinkResponse",
     "CorrelateDischargeResponse",
+    # Reconciliation schemas
+    "ReconciliationRecordResponse",
+    "ReconciliationCrossVerifyRequest",
+    "ReconciliationDiscrepancySummary",
+    "EvidenceCoverageSummary",
+    "PropertyReconciliationResponse",
+    "ReconciliationResolveRequest",
+    "ReconciliationResolveResponse",
 ]
