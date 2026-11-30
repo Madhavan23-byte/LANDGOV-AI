@@ -903,6 +903,12 @@ class TestLineageTransactionReconciler:
         ]
         assert len(anomalies) == 1
         assert anomalies[0].severity == "CRITICAL"
+        d = anomalies[0]
+        assert "nemo dat quod non habet" in d.legal_implication
+        assert "Sections 7 (competence to transfer) and 8 (operation of transfer and interest capable of passing)" in d.legal_implication
+        assert "Transfer of Property Act 1882" in d.legal_implication
+        assert "candidate lineage anomaly requiring chain-of-title investigation" in d.legal_implication
+        assert "rather than an automated judicial declaration that the transaction is void or invalid" in d.legal_implication
 
 
 # ==============================================================================
@@ -1788,3 +1794,100 @@ class TestPhase6AuditIntegrityRegressions:
         p_locked = await repo.get_by_id(prop.id, for_update=True)
         assert p_locked is not None
         assert p_locked.id == prop.id
+
+    async def test_chronological_inversion_tpa_sections_7_and_8_and_non_conclusive_language(
+        self, db_session
+    ):
+        """Verify TPA Sections 7 and 8 statutory principles alongside nemo dat doctrine and non-conclusive wording."""
+        prop = await _create_test_property(db_session, survey_no="809")
+        user = await _create_test_user(db_session, "OFFICER")
+
+        grantor_b = str(uuid.uuid4())
+        doc1 = await _create_test_document(db_session, user, "SALE_DEED")
+        inst1 = LegalInstrument(
+            property_id=prop.id,
+            document_id=doc1.id,
+            instrument_type="SALE_DEED",
+            registration_status="REGISTERED",
+            document_number="809/2016",
+            sro_name="Tambaram",
+            execution_date=datetime.date(2016, 3, 1),
+            registration_date=datetime.date(2016, 3, 2),
+            consideration_amount=Decimal("600000.00"),
+            is_verified=True,
+        )
+        db_session.add(inst1)
+        await db_session.flush()
+
+        tx1 = RecordedTransaction(
+            property_id=prop.id,
+            legal_instrument_id=inst1.id,
+            transaction_type="CONVEYANCE_SALE",
+            transaction_date=datetime.date(2016, 3, 1),
+            primary_executant_ids=[str(uuid.uuid4())],
+            primary_claimant_ids=[grantor_b],
+            share_affected=Decimal("1.0"),
+            consideration_amount=Decimal("600000.00"),
+            transaction_status="EFFECTIVE",
+        )
+        db_session.add(tx1)
+
+        doc2 = await _create_test_document(db_session, user, "SALE_DEED")
+        inst2 = LegalInstrument(
+            property_id=prop.id,
+            document_id=doc2.id,
+            instrument_type="SALE_DEED",
+            registration_status="REGISTERED",
+            document_number="809/2012",
+            sro_name="Tambaram",
+            execution_date=datetime.date(2012, 1, 1),
+            registration_date=datetime.date(2012, 1, 2),
+            consideration_amount=Decimal("600000.00"),
+            is_verified=True,
+        )
+        db_session.add(inst2)
+        await db_session.flush()
+
+        tx2 = RecordedTransaction(
+            property_id=prop.id,
+            legal_instrument_id=inst2.id,
+            transaction_type="CONVEYANCE_SALE",
+            transaction_date=datetime.date(2012, 1, 1),
+            primary_executant_ids=[grantor_b],
+            primary_claimant_ids=[str(uuid.uuid4())],
+            share_affected=Decimal("1.0"),
+            consideration_amount=Decimal("600000.00"),
+            transaction_status="EFFECTIVE",
+        )
+        db_session.add(tx2)
+        await db_session.flush()
+
+        service = _make_reconciliation_service(db_session)
+        res = await service.cross_verify_property(
+            property_id=prop.id,
+            request=ReconciliationCrossVerifyRequest(
+                check_extent=False,
+                check_patta_mutation=False,
+                check_boundaries=False,
+                check_identifiers=False,
+                check_encumbrances=False,
+            ),
+        )
+
+        anomalies = [
+            d for d in res.discrepancies if d.discrepancy_category == "CHRONOLOGY_ANOMALY"
+        ]
+        assert len(anomalies) == 1
+        d = anomalies[0]
+        assert d.severity == "CRITICAL"
+        assert d.status == "UNRESOLVED"
+        # 1. Doctrine of nemo dat quod non habet
+        assert "nemo dat quod non habet" in d.legal_implication
+        # 2. TPA Section 7 (competence to transfer) and Section 8 (operation of transfer and interest capable of passing)
+        assert "Sections 7 (competence to transfer) and 8 (operation of transfer and interest capable of passing)" in d.legal_implication
+        assert "Transfer of Property Act 1882" in d.legal_implication
+        # 3. Transferor competence and extent of interest capable of passing
+        assert "competent and capable of passing at the time of transfer" in d.legal_implication
+        # 4. Non-conclusive investigative finding language (no automatic invalidation)
+        assert "candidate lineage anomaly requiring chain-of-title investigation" in d.legal_implication
+        assert "rather than an automated judicial declaration that the transaction is void or invalid" in d.legal_implication

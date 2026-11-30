@@ -701,10 +701,14 @@ class ReconciliationService:
                             revenue_value=f"Grantor acquisition date: {acq_dates[eid]}",
                             legal_implication=(
                                 f"Chronological inversion detected: Transaction {doc_num} is dated {tx.transaction_date}, "
-                                f"which antedates grantor acquisition date {acq_dates[eid]}. Under the doctrine of "
-                                "*nemo dat quod non habet* (Section 7, Transfer of Property Act 1882), a person can transfer "
-                                "only the title they hold at the time of conveyance. This indicates a candidate lineage irregularity "
-                                "requiring chain-of-title verification without an automated judicial invalidation declaration."
+                                f"which antedates grantor acquisition date {acq_dates[eid]}. Under the general legal doctrine "
+                                "of *nemo dat quod non habet*, supported by statutory principles under Sections 7 (competence "
+                                "to transfer) and 8 (operation of transfer and interest capable of passing) of the Transfer of "
+                                "Property Act 1882, a transferor can convey only that interest which they are competent and "
+                                "capable of passing at the time of transfer. This detected chronology represents a candidate "
+                                "lineage anomaly requiring chain-of-title investigation (such as verifying execution dates, "
+                                "prior agreements, or feeding the grant principles) rather than an automated judicial declaration "
+                                "that the transaction is void or invalid."
                             ),
                         )
                     )
