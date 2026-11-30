@@ -144,6 +144,7 @@ class ReconciliationResolveRequest(BaseModel):
     explanation: str = Field(
         ...,
         min_length=5,
+        max_length=2000,
         description="Mandatory written audit justification by the reviewing officer",
     )
 

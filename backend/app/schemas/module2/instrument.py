@@ -290,6 +290,7 @@ class InstrumentLinkRequest(BaseModel):
     )
     recitals_summary: Optional[str] = Field(
         None,
+        max_length=50000,
         description=(
             "Verbatim or summarised recital text from the instrument body, used to "
             "extract prior title references. Preserved as-is."
@@ -299,6 +300,7 @@ class InstrumentLinkRequest(BaseModel):
         ...,
         description="Executing and receiving parties (at least one required).",
         min_length=1,
+        max_length=200,
     )
     schedule: Optional[ScheduleCreateRequest] = Field(
         None,
@@ -306,6 +308,7 @@ class InstrumentLinkRequest(BaseModel):
     )
     additional_property_ids: List[uuid.UUID] = Field(
         default_factory=list,
+        max_length=200,
         description=(
             "Additional property UUIDs for multi-parcel instruments (e.g. a mortgage "
             "covering three survey numbers). These are linked via the junction table."

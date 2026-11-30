@@ -59,6 +59,7 @@ class InstrumentRepository(BaseRepository[LegalInstrument]):
                 selectinload(LegalInstrument.instrument_properties),
                 selectinload(LegalInstrument.recorded_transactions),
             )
+            .execution_options(populate_existing=True)
         )
         result = await self.session.execute(stmt)
         return result.scalars().first()
@@ -161,7 +162,11 @@ class InstrumentRepository(BaseRepository[LegalInstrument]):
                 selectinload(LegalInstrument.recorded_transactions),
             )
             .distinct()
-            .order_by(LegalInstrument.execution_date.desc())
+            .order_by(
+                LegalInstrument.execution_date.desc(),
+                LegalInstrument.created_at.desc(),
+                LegalInstrument.id.desc(),
+            )
             .offset(skip)
             .limit(limit)
         )

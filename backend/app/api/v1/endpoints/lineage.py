@@ -8,7 +8,7 @@ Provides REST endpoints for:
 - Reviewing focused title gaps and discrepancies (GET /api/v1/lineage/{property_id}/gaps)
 
 RBAC:
-    Write / Adjudicate operations: REVIEWER, OFFICER, SUPERVISOR, ADMIN
+    Write / Adjudicate operations: REVIEWER, OFFICER, REVENUE_OFFICER, SUPERVISOR, ADMIN
     Read / Graph inspection:       VIEWER, REVIEWER, OFFICER, REVENUE_OFFICER, SUPERVISOR, ADMIN, AUDITOR
 
 References:
@@ -96,7 +96,7 @@ async def synthesize_lineage(
     proceeding_case_number: Optional[str] = Query(None, description="Court case or proceeding identification number"),
     reviewer_decision: Optional[str] = Query(None, description="Reviewer decision or classification rationale"),
     current_user=Depends(
-        require_role("REVIEWER", "OFFICER", "SUPERVISOR", "ADMIN")
+        require_role("REVIEWER", "OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN")
     ),
     db: AsyncSession = Depends(get_db_session),
 ) -> LineageSynthesizeResponse:
@@ -234,7 +234,7 @@ async def adjudicate_relationship(
     property_id: uuid.UUID,
     payload: RelationshipAdjudicateRequest,
     current_user=Depends(
-        require_role("REVIEWER", "OFFICER", "SUPERVISOR", "ADMIN")
+        require_role("REVIEWER", "OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN")
     ),
     db: AsyncSession = Depends(get_db_session),
 ) -> RelationshipAdjudicateResponse:

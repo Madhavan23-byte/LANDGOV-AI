@@ -15,10 +15,13 @@ References:
 import uuid
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.api.deps import get_property_repository, get_property_resolution_service, require_role
-from app.core.exceptions import EntityNotFoundError
+from app.core.exceptions import EntityNotFoundError, LandGovError
+from app.models.document import Document
 from app.models.user import User
 from app.repositories.property_repo import PropertyRepository
 from app.schemas.module2.property import (
@@ -52,6 +55,12 @@ async def register_property(
     service: PropertyResolutionService = Depends(get_property_resolution_service),
 ) -> PropertyResponse:
     """Register a new land parcel with survey normalization and LGD validation."""
+    if request.parent_property_id is not None:
+        parent = await service.repo.get_by_id(request.parent_property_id)
+        if not parent:
+            raise EntityNotFoundError(
+                entity="Property", entity_id=str(request.parent_property_id)
+            )
     try:
         property_obj, is_new, lgd_result = await service.register_property(
             state_code=request.state_code,
@@ -67,9 +76,10 @@ async def register_property(
         )
         return PropertyResponse.model_validate(property_obj)
     except ValueError as exc:
-        raise HTTPException(
+        raise LandGovError(
+            code="INVALID_PROPERTY_INPUT",
+            message=str(exc),
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(exc),
         ) from exc
 
 
@@ -83,24 +93,26 @@ async def list_properties(
     district: Optional[str] = Query(None, description="District name search filter"),
     village: Optional[str] = Query(None, description="Village name or code filter"),
     survey_no: Optional[str] = Query(None, description="Exact survey number filter"),
-    skip: int = Query(0, ge=0, description="Offset pagination index"),
+    skip: Optional[int] = Query(None, ge=0, description="Offset pagination index"),
+    offset: Optional[int] = Query(None, ge=0, description="Offset pagination alias (API spec compatibility)"),
     limit: int = Query(20, ge=1, le=100, description="Page limit"),
     current_user: User = Depends(require_role(*READ_ROLES)),
     repo: PropertyRepository = Depends(get_property_repository),
 ) -> PropertyListResponse:
     """List registered properties with optional filters."""
+    effective_skip = skip if skip is not None else (offset if offset is not None else 0)
     items, total = await repo.list_properties(
         state_code=state_code,
         district=district,
         village=village,
         survey_no=survey_no,
-        skip=skip,
+        skip=effective_skip,
         limit=limit,
     )
     return PropertyListResponse(
         items=[PropertyResponse.model_validate(p) for p in items],
         total=total,
-        skip=skip,
+        skip=effective_skip,
         limit=limit,
     )
 
@@ -161,9 +173,10 @@ async def resolve_property(
             normalized_query=outcome.normalized_query,
         )
     except ValueError as exc:
-        raise HTTPException(
+        raise LandGovError(
+            code="INVALID_PROPERTY_INPUT",
+            message=str(exc),
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(exc),
         ) from exc
 
 
@@ -201,6 +214,25 @@ async def add_property_alias(
     if not prop:
         raise EntityNotFoundError(entity="Property", entity_id=str(property_id))
 
+    if (
+        request.effective_from_year is not None
+        and request.effective_to_year is not None
+        and request.effective_from_year > request.effective_to_year
+    ):
+        raise LandGovError(
+            code="INVALID_YEAR_RANGE",
+            message="effective_from_year cannot exceed effective_to_year.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if request.source_document_id is not None:
+        doc_stmt = select(Document.id).where(Document.id == request.source_document_id)
+        doc_res = await repo.session.execute(doc_stmt)
+        if doc_res.scalar_one_or_none() is None:
+            raise EntityNotFoundError(
+                entity="Document", entity_id=str(request.source_document_id)
+            )
+
     try:
         alias = await repo.add_identifier_alias(
             property_id=property_id,
@@ -212,10 +244,11 @@ async def add_property_alias(
             notes=request.notes,
         )
         return PropertyIdentifierResponse.model_validate(alias)
-    except Exception as exc:
-        raise HTTPException(
+    except (IntegrityError, SQLAlchemyError, ValueError) as exc:
+        raise LandGovError(
+            code="ALIAS_PERSISTENCE_ERROR",
+            message="Failed to attach alias identifier due to invalid reference or data constraint.",
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Failed to attach alias identifier: {exc}",
         ) from exc
 
 

@@ -594,8 +594,35 @@ class EncumbranceService:
 
         effective_discharge_date = payload.discharge_date or discharge_tx.transaction_date
 
-        # Idempotency check: prevent duplicate execution / double deduction
+        # Object-level relationship check: discharge_tx must pertain to a parcel covered by this charge
         ep_links = await self._enc_repo.get_encumbrance_properties_by_enc_id(charge_id)
+        charge_property_ids: Set[uuid.UUID] = set()
+        if enc.property_id:
+            charge_property_ids.add(enc.property_id)
+        for ep in ep_links:
+            charge_property_ids.add(ep.property_id)
+
+        tx_property_ids: Set[uuid.UUID] = {discharge_tx.property_id}
+        if discharge_tx.legal_instrument_id:
+            from app.models.module2.instrument import InstrumentProperty
+
+            ip_stmt = select(InstrumentProperty.property_id).where(
+                InstrumentProperty.legal_instrument_id == discharge_tx.legal_instrument_id
+            )
+            ip_res = await self.db.execute(ip_stmt)
+            tx_property_ids.update(ip_res.scalars().all())
+
+        if charge_property_ids and not (charge_property_ids & tx_property_ids):
+            raise LandGovError(
+                code="DISCHARGE_PROPERTY_MISMATCH",
+                message=(
+                    f"Discharge transaction {discharge_tx.id} belongs to unrelated property parcel(s) "
+                    f"and cannot discharge encumbrance {charge_id}."
+                ),
+                status_code=400,
+            )
+
+        # Idempotency check: prevent duplicate execution / double deduction
         if payload.release_property_id and not payload.is_full_discharge:
             target_ep = next((ep for ep in ep_links if ep.property_id == payload.release_property_id), None)
             if not target_ep:
@@ -607,19 +634,11 @@ class EncumbranceService:
             if target_ep.parcel_charge_status == "RELEASED" and target_ep.release_transaction_id == discharge_tx.id:
                 return CorrelateDischargeResponse(
                     charge=self._to_record_response(enc),
-                    correlated_discharge_transaction_id=discharge_tx.id,
-                    is_full_discharge=False,
-                    released_amount=float(enc.released_amount) if enc.released_amount is not None else None,
-                    remaining_amount=float(enc.remaining_amount) if enc.remaining_amount is not None else None,
                     message="Parcel discharge was previously correlated; idempotent response returned.",
                 )
         elif payload.is_full_discharge and enc.charge_status == "DISCHARGED" and enc.discharge_transaction_id == discharge_tx.id:
             return CorrelateDischargeResponse(
                 charge=self._to_record_response(enc),
-                correlated_discharge_transaction_id=discharge_tx.id,
-                is_full_discharge=True,
-                released_amount=float(enc.released_amount) if enc.released_amount is not None else None,
-                remaining_amount=float(enc.remaining_amount) if enc.remaining_amount is not None else None,
                 message="Mortgage discharge was previously correlated; idempotent response returned.",
             )
 

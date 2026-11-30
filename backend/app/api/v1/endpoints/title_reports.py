@@ -9,7 +9,7 @@ Provides REST endpoints for:
 - Exporting structured audit documents in Markdown, Text, or JSON (GET /api/v1/title-reports/{report_id}/export)
 
 RBAC Matrix:
-    Generate Report:      OFFICER, REVENUE_OFFICER, SUPERVISOR, ADMIN, REVIEWER
+    Generate Report:      OFFICER, REVENUE_OFFICER, SUPERVISOR, ADMIN
     Approve Report:       SUPERVISOR, ADMIN (Dual custody: officer self-approval rejected)
     Read / Export Report: VIEWER, REVIEWER, OFFICER, REVENUE_OFFICER, SUPERVISOR, ADMIN, AUDITOR
 

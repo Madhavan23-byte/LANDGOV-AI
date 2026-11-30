@@ -80,7 +80,10 @@ class TitleReportRepository(BaseRepository[TitleExaminationReport]):
                 selectinload(TitleExaminationReport.prepared_by),
                 selectinload(TitleExaminationReport.approved_by),
             )
-            .order_by(TitleExaminationReport.created_at.desc())
+            .order_by(
+                TitleExaminationReport.created_at.desc(),
+                TitleExaminationReport.id.desc(),
+            )
             .limit(limit)
             .offset(offset)
         )

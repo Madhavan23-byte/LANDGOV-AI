@@ -155,7 +155,7 @@ class PropertyRepository(BaseRepository[Property]):
         # Fetch items
         stmt = (
             base_query.options(selectinload(Property.identifiers))
-            .order_by(Property.created_at.desc())
+            .order_by(Property.created_at.desc(), Property.id.desc())
             .offset(skip)
             .limit(limit)
         )

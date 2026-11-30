@@ -13,7 +13,7 @@ Provides REST endpoints for:
   (POST /api/v1/reconciliation/{discrepancy_id}/resolve)
 
 RBAC:
-    Write / Cross-Verify / Resolve: OFFICER, REVENUE_OFFICER, SUPERVISOR, ADMIN, REVIEWER
+    Write / Cross-Verify / Resolve: OFFICER, REVENUE_OFFICER, SUPERVISOR, ADMIN
     Read / Inspect Discrepancies:   VIEWER, REVIEWER, OFFICER, REVENUE_OFFICER, SUPERVISOR, ADMIN, AUDITOR
 
 References:

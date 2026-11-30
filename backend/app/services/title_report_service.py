@@ -312,12 +312,33 @@ class TitleReportService:
                 "statutory_disclaimer": disclaimer,
                 "charges": [
                     {
-                        "encumbrance_id": str(c.encumbrance_id),
+                        "encumbrance_id": str(
+                            getattr(c, "id", None) or getattr(c, "encumbrance_id", "")
+                        ),
                         "charge_status": c.charge_status,
-                        "secured_amount": float(c.secured_amount) if c.secured_amount is not None else None,
-                        "mortgagee_name": c.mortgagee_name,
-                        "mortgagor_name": c.mortgagor_name,
-                        "entry_date": c.entry_date.isoformat() if c.entry_date else None,
+                        "secured_amount": (
+                            float(c.encumbered_amount)
+                            if getattr(c, "encumbered_amount", None) is not None
+                            else (
+                                float(c.secured_amount)
+                                if getattr(c, "secured_amount", None) is not None
+                                else None
+                            )
+                        ),
+                        "claimant_name": (
+                            getattr(c, "claimant_name", None)
+                            or getattr(c, "mortgagee_name", None)
+                        ),
+                        "charge_nature": getattr(c, "charge_nature", None),
+                        "entry_date": (
+                            c.search_period_start.isoformat()
+                            if getattr(c, "search_period_start", None)
+                            else (
+                                c.entry_date.isoformat()
+                                if getattr(c, "entry_date", None)
+                                else None
+                            )
+                        ),
                     }
                     for c in encumbrance_analysis.charges
                 ],

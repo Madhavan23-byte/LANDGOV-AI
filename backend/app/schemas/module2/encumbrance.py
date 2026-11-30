@@ -78,9 +78,10 @@ class ECLinkRequest(BaseModel):
     )
     search_period_start: date = Field(..., description="Start date of SRO search period")
     search_period_end: date = Field(..., description="End date of SRO search period")
-    sro_name: Optional[str] = Field(None, description="Jurisdictional Sub-Registrar Office name")
+    sro_name: Optional[str] = Field(None, max_length=150, description="Jurisdictional Sub-Registrar Office name")
     entries: List[ECEntryIngestRequest] = Field(
         default_factory=list,
+        max_length=500,
         description="List of encumbrance entries extracted from Form 15 (must be empty for Form 16)",
     )
 
@@ -114,7 +115,7 @@ class CorrelateDischargeRequest(BaseModel):
         description="Whether this transaction extinguishes the entire debt across all parcels",
     )
     notes: Optional[str] = Field(
-        None, description="Reviewer notes or document registration citation"
+        None, max_length=2000, description="Reviewer notes or document registration citation"
     )
 
 
@@ -125,7 +126,7 @@ class EncumbranceAdjudicateRequest(BaseModel):
         ...,
         description="Target status: ACTIVE, DISCHARGED, PARTIALLY_DISCHARGED, DISPUTED, UNMATCHED, WAIVED, AMBIGUOUS",
     )
-    reviewer_notes: str = Field(..., min_length=5, description="Mandatory audit justification")
+    reviewer_notes: str = Field(..., min_length=5, max_length=2000, description="Mandatory audit justification")
     remaining_amount_override: Optional[float] = Field(
         None, ge=0.0, description="Verified remaining balance override based on bank statement"
     )

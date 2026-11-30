@@ -52,7 +52,7 @@ class PropertyIdentifierCreateRequest(BaseModel):
     effective_from_year: Optional[int] = Field(None, description="Effective from year (e.g. 1950)", ge=1800, le=2100)
     effective_to_year: Optional[int] = Field(None, description="Effective to year (e.g. 1985)", ge=1800, le=2100)
     source_document_id: Optional[uuid.UUID] = Field(None, description="Evidentiary Module 1 document UUID")
-    notes: Optional[str] = Field(None, description="Contextual notes on resurvey or renumbering")
+    notes: Optional[str] = Field(None, max_length=2000, description="Contextual notes on resurvey or renumbering")
 
 
 class PropertyIdentifierResponse(BaseModel):
@@ -110,9 +110,9 @@ class PropertyResolveRequest(BaseModel):
     taluk_name: str = Field(..., min_length=1, max_length=100)
     village_code: str = Field(..., min_length=1, max_length=50)
     survey_number: str = Field(..., min_length=1, max_length=50)
-    subdivision_number: Optional[str] = None
-    alias_value: Optional[str] = None
-    alias_type: Optional[str] = None
+    subdivision_number: Optional[str] = Field(None, max_length=50)
+    alias_value: Optional[str] = Field(None, max_length=100)
+    alias_type: Optional[str] = Field(None, max_length=50)
 
 
 class CandidateMatchResponse(BaseModel):
