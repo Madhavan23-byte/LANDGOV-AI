@@ -32,8 +32,10 @@ class PropertyRepository(BaseRepository[Property]):
     def __init__(self, session: AsyncSession) -> None:
         super().__init__(Property, session)
 
-    async def get_by_id(self, entity_id: uuid.UUID) -> Optional[Property]:
-        """Fetch a single property parcel by UUID with identifiers eagerly loaded."""
+    async def get_by_id(
+        self, entity_id: uuid.UUID, for_update: bool = False
+    ) -> Optional[Property]:
+        """Fetch a single property parcel by UUID with identifiers eagerly loaded, optionally row-locked."""
         stmt = (
             select(Property)
             .where(Property.id == entity_id)
@@ -42,6 +44,8 @@ class PropertyRepository(BaseRepository[Property]):
                 selectinload(Property.subdivisions),
             )
         )
+        if for_update:
+            stmt = stmt.with_for_update()
         result = await self.session.execute(stmt)
         return result.scalars().first()
 

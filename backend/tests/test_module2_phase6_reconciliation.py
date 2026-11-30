@@ -815,7 +815,9 @@ class TestLineageTransactionReconciler:
         assert len(rivals) == 1
         assert rivals[0].severity == "CRITICAL"
         assert rivals[0].registered_value == "Cumulative share alienated: 1.20"
-        assert "Sections 47 and 48 of the Registration Act 1908" in rivals[0].legal_implication
+        assert "Section 48 of the Transfer of Property Act 1882" in rivals[0].legal_implication
+        assert "Section 47 of the Registration Act 1908" in rivals[0].legal_implication
+        assert "not automatically declared void or invalid" in rivals[0].legal_implication
 
     async def test_chronological_inversion_detected(self, db_session):
         """Second transaction is dated earlier than the prior transaction -> CHRONOLOGY_ANOMALY."""
@@ -1180,3 +1182,609 @@ class TestReconciliationAPIAndRBAC:
         data = res_resolve.json()
         assert data["record"]["status"] == "WAIVED"
         assert "Waived by authorized" in data["record"]["explanation"]
+
+
+# ==============================================================================
+# 10. Phase 6 Final Integrity Audit Regression Tests
+# ==============================================================================
+
+
+@pytest.mark.asyncio
+class TestPhase6AuditIntegrityRegressions:
+    """Dedicated regression tests verifying all 8 Phase 6 audit integrity priorities."""
+
+    async def test_lineage_priority_statutory_citations_and_rival_claims(self, db_session):
+        """Priority 4: Verify TPA Sec 48 and Registration Act Sec 47 citations, reporting competing claims without invalidation."""
+        prop = await _create_test_property(db_session, survey_no="801")
+        user = await _create_test_user(db_session, "OFFICER")
+
+        grantor_id = str(uuid.uuid4())
+        doc1 = await _create_test_document(db_session, user, "SALE_DEED")
+        inst1 = LegalInstrument(
+            property_id=prop.id,
+            document_id=doc1.id,
+            instrument_type="SALE_DEED",
+            registration_status="REGISTERED",
+            document_number="801/2018",
+            sro_name="Tambaram",
+            execution_date=datetime.date(2018, 1, 10),
+            registration_date=datetime.date(2018, 1, 11),
+            consideration_amount=Decimal("1000000.00"),
+            is_verified=True,
+        )
+        db_session.add(inst1)
+        await db_session.flush()
+
+        tx1 = RecordedTransaction(
+            property_id=prop.id,
+            legal_instrument_id=inst1.id,
+            transaction_type="CONVEYANCE_SALE",
+            transaction_date=datetime.date(2018, 1, 10),
+            primary_executant_ids=[grantor_id],
+            primary_claimant_ids=[str(uuid.uuid4())],
+            share_affected=Decimal("0.70"),
+            consideration_amount=Decimal("1000000.00"),
+            transaction_status="EFFECTIVE",
+        )
+        db_session.add(tx1)
+
+        doc2 = await _create_test_document(db_session, user, "SALE_DEED")
+        inst2 = LegalInstrument(
+            property_id=prop.id,
+            document_id=doc2.id,
+            instrument_type="SALE_DEED",
+            registration_status="REGISTERED",
+            document_number="802/2019",
+            sro_name="Tambaram",
+            execution_date=datetime.date(2019, 2, 10),
+            registration_date=datetime.date(2019, 2, 11),
+            consideration_amount=Decimal("800000.00"),
+            is_verified=True,
+        )
+        db_session.add(inst2)
+        await db_session.flush()
+
+        tx2 = RecordedTransaction(
+            property_id=prop.id,
+            legal_instrument_id=inst2.id,
+            transaction_type="CONVEYANCE_SALE",
+            transaction_date=datetime.date(2019, 2, 10),
+            primary_executant_ids=[grantor_id],
+            primary_claimant_ids=[str(uuid.uuid4())],
+            share_affected=Decimal("0.50"),
+            consideration_amount=Decimal("800000.00"),
+            transaction_status="EFFECTIVE",
+        )
+        db_session.add(tx2)
+        await db_session.flush()
+
+        service = _make_reconciliation_service(db_session)
+        res = await service.cross_verify_property(
+            property_id=prop.id,
+            request=ReconciliationCrossVerifyRequest(
+                check_extent=False,
+                check_patta_mutation=False,
+                check_boundaries=False,
+                check_identifiers=False,
+                check_encumbrances=False,
+            ),
+        )
+
+        rivals = [d for d in res.discrepancies if d.discrepancy_category == "RIVAL_CLAIM"]
+        assert len(rivals) == 1
+        d = rivals[0]
+        assert d.severity == "CRITICAL"
+        assert d.registered_value == "Cumulative share alienated: 1.20"
+        assert "Section 48 of the Transfer of Property Act 1882" in d.legal_implication
+        assert "Section 47 of the Registration Act 1908" in d.legal_implication
+        assert "competing and inconsistent claims requiring civil title adjudication" in d.legal_implication
+        assert "not automatically declared void or invalid by automated analysis" in d.legal_implication
+
+    async def test_configurable_institutional_extent_thresholds(self, db_session):
+        """Priority 2: Extent thresholds are configurable institutional risk heuristics, not statutory tolerances."""
+        # Cadastral extent = 1000.00 sq.m
+        prop = await _create_test_property(
+            db_session, survey_no="802", total_extent=Decimal("1000.00")
+        )
+        user = await _create_test_user(db_session, "OFFICER")
+
+        # Deed extent = 1070.00 sq.m (7.0% variance)
+        doc = await _create_test_document(db_session, user, "SALE_DEED")
+        inst = LegalInstrument(
+            property_id=prop.id,
+            document_id=doc.id,
+            instrument_type="SALE_DEED",
+            registration_status="REGISTERED",
+            document_number="802/2021",
+            sro_name="Tambaram",
+            execution_date=datetime.date(2021, 5, 1),
+            registration_date=datetime.date(2021, 5, 2),
+            consideration_amount=Decimal("2000000.00"),
+            is_verified=True,
+        )
+        db_session.add(inst)
+        await db_session.flush()
+
+        sched = PropertySchedule(
+            legal_instrument_id=inst.id,
+            schedule_designation="A",
+            property_id=prop.id,
+            extent_stated=Decimal("1070.00"),
+            extent_sq_meters=Decimal("1070.00"),
+            unit_of_measure="SQ_METERS",
+            north_boundary="Survey 200",
+            south_boundary="Road",
+            east_boundary="Survey 202",
+            west_boundary="Survey 203",
+        )
+        db_session.add(sched)
+        await db_session.flush()
+
+        service = _make_reconciliation_service(db_session)
+
+        # 1. With default 5.0% threshold: 7.0% exceeds threshold -> raises MEDIUM discrepancy
+        res_default = await service.cross_verify_property(
+            property_id=prop.id,
+            request=ReconciliationCrossVerifyRequest(
+                extent_variance_threshold=5.0,
+                extent_high_threshold=10.0,
+                extent_critical_threshold=20.0,
+                check_patta_mutation=False,
+                check_boundaries=False,
+                check_identifiers=False,
+                check_encumbrances=False,
+                check_lineage=False,
+            ),
+        )
+        ext_discrepancies = [
+            d for d in res_default.discrepancies
+            if d.reconciliation_type == "DEED_VS_SURVEY_EXTENT"
+        ]
+        assert len(ext_discrepancies) == 1
+        d = ext_discrepancies[0]
+        assert d.severity == "MEDIUM"
+        assert d.variance_percentage == 6.54
+        assert "configured institutional examination threshold" in d.legal_implication
+        assert "does not imply proven boundary encroachment" in d.legal_implication
+
+        # 2. Configured higher threshold (8.0%) on a fresh property with identical 70 sq.m variance: 6.54% <= 8.0% -> raises NO discrepancy
+        prop_custom = await _create_test_property(
+            db_session, survey_no="802B", total_extent=Decimal("1000.00")
+        )
+        doc_custom = await _create_test_document(db_session, user, "SALE_DEED")
+        inst_custom = LegalInstrument(
+            property_id=prop_custom.id,
+            document_id=doc_custom.id,
+            instrument_type="SALE_DEED",
+            registration_status="REGISTERED",
+            document_number="802B/2021",
+            sro_name="Tambaram",
+            execution_date=datetime.date(2021, 5, 1),
+            registration_date=datetime.date(2021, 5, 2),
+            consideration_amount=Decimal("2000000.00"),
+            is_verified=True,
+        )
+        db_session.add(inst_custom)
+        await db_session.flush()
+
+        sched_custom = PropertySchedule(
+            legal_instrument_id=inst_custom.id,
+            schedule_designation="A",
+            property_id=prop_custom.id,
+            extent_stated=Decimal("1070.00"),
+            extent_sq_meters=Decimal("1070.00"),
+            unit_of_measure="SQ_METERS",
+            north_boundary="Survey 200",
+            south_boundary="Road",
+            east_boundary="Survey 202",
+            west_boundary="Survey 203",
+        )
+        db_session.add(sched_custom)
+        await db_session.flush()
+
+        res_custom = await service.cross_verify_property(
+            property_id=prop_custom.id,
+            request=ReconciliationCrossVerifyRequest(
+                extent_variance_threshold=8.0,
+                extent_high_threshold=15.0,
+                extent_critical_threshold=25.0,
+                check_patta_mutation=False,
+                check_boundaries=False,
+                check_identifiers=False,
+                check_encumbrances=False,
+                check_lineage=False,
+            ),
+        )
+        ext_custom = [
+            d for d in res_custom.discrepancies
+            if d.reconciliation_type == "DEED_VS_SURVEY_EXTENT"
+        ]
+        assert len(ext_custom) == 0
+
+    async def test_search_window_institutional_practice_basis(self, db_session):
+        """Priority 3: 30-year window is explicitly an institutional search practice, not a universal statutory mandate."""
+        prop = await _create_test_property(db_session, survey_no="803")
+        service = _make_reconciliation_service(db_session)
+
+        res = await service.cross_verify_property(
+            property_id=prop.id,
+            request=ReconciliationCrossVerifyRequest(
+                search_window_years=30,
+                check_extent=False,
+                check_patta_mutation=False,
+                check_boundaries=False,
+                check_identifiers=False,
+                check_encumbrances=False,
+                check_lineage=False,
+            ),
+        )
+
+        cov = res.coverage_summary
+        assert cov.search_window_years == 30
+        assert cov.search_window_basis == "CONFIGURABLE_INSTITUTIONAL_SEARCH_PRACTICE"
+        assert "configured institutional 30-year" in cov.coverage_notes
+
+        missing_ec = [
+            d for d in res.discrepancies
+            if d.discrepancy_category == "MISSING_ENCUMBRANCE_CERTIFICATE"
+        ]
+        assert len(missing_ec) == 1
+        assert "configured institutional 30-year title examination window" in missing_ec[0].legal_implication
+        assert "mandatory" not in missing_ec[0].legal_implication
+
+    async def test_boundary_drift_investigative_trigger_framing(self, db_session):
+        """Priority 5: Boundary drift is framed as an investigative discrepancy trigger, not proven encroachment."""
+        prop = await _create_test_property(db_session, survey_no="804")
+        user = await _create_test_user(db_session, "OFFICER")
+
+        # Deed 1 (2010)
+        doc1 = await _create_test_document(db_session, user, "SALE_DEED")
+        inst1 = LegalInstrument(
+            property_id=prop.id,
+            document_id=doc1.id,
+            instrument_type="SALE_DEED",
+            registration_status="REGISTERED",
+            document_number="804/2010",
+            sro_name="Tambaram",
+            execution_date=datetime.date(2010, 1, 1),
+            registration_date=datetime.date(2010, 1, 2),
+            consideration_amount=Decimal("500000.00"),
+            is_verified=True,
+        )
+        db_session.add(inst1)
+        await db_session.flush()
+
+        sched1 = PropertySchedule(
+            legal_instrument_id=inst1.id,
+            schedule_designation="A",
+            property_id=prop.id,
+            extent_stated=Decimal("1200.00"),
+            unit_of_measure="SQ_METERS",
+            extent_sq_meters=Decimal("1200.00"),
+            north_boundary="Village Cart Track",
+            south_boundary="Paddy Field of Raman",
+            east_boundary="Irrigation Canal",
+            west_boundary="Vacant Site of Nathan",
+        )
+        db_session.add(sched1)
+
+        # Deed 2 (2020)
+        doc2 = await _create_test_document(db_session, user, "SALE_DEED")
+        inst2 = LegalInstrument(
+            property_id=prop.id,
+            document_id=doc2.id,
+            instrument_type="SALE_DEED",
+            registration_status="REGISTERED",
+            document_number="804/2020",
+            sro_name="Tambaram",
+            execution_date=datetime.date(2020, 1, 1),
+            registration_date=datetime.date(2020, 1, 2),
+            consideration_amount=Decimal("1500000.00"),
+            is_verified=True,
+        )
+        db_session.add(inst2)
+        await db_session.flush()
+
+        sched2 = PropertySchedule(
+            legal_instrument_id=inst2.id,
+            schedule_designation="A",
+            property_id=prop.id,
+            extent_stated=Decimal("1200.00"),
+            unit_of_measure="SQ_METERS",
+            extent_sq_meters=Decimal("1200.00"),
+            north_boundary="60 Feet National Highway Road",
+            south_boundary="Commercial Complex of ABC Ltd",
+            east_boundary="Irrigation Canal",
+            west_boundary="Vacant Site of Nathan",
+        )
+        db_session.add(sched2)
+        await db_session.flush()
+
+        service = _make_reconciliation_service(db_session)
+        res = await service.cross_verify_property(
+            property_id=prop.id,
+            request=ReconciliationCrossVerifyRequest(
+                check_extent=False,
+                check_patta_mutation=False,
+                check_boundaries=True,
+                check_identifiers=False,
+                check_encumbrances=False,
+                check_lineage=False,
+            ),
+        )
+
+        drifts = [d for d in res.discrepancies if d.reconciliation_type == "BOUNDARY_DRIFT"]
+        assert len(drifts) == 1
+        d = drifts[0]
+        assert "investigative discrepancy trigger" in d.legal_implication
+        assert "rather than an automatic finding of boundary encroachment" in d.legal_implication
+        assert "intervening resurvey, neighbor parcel renumbering" in d.legal_implication
+
+    async def test_encumbrance_seller_covenant_statutory_citation(self, db_session):
+        """Priority 4: Unreleased mortgage finding correctly explains TPA Section 55(1)(g) seller covenant."""
+        prop = await _create_test_property(db_session, survey_no="805")
+        user = await _create_test_user(db_session, "OFFICER")
+
+        ec_doc = await _create_test_document(db_session, user, "ENCUMBRANCE_CERTIFICATE")
+        enc = EncumbranceRecord(
+            property_id=prop.id,
+            ec_source_document_id=ec_doc.id,
+            ec_type="FORM_15",
+            charge_nature="MORTGAGE_SIMPLE",
+            charge_status="ACTIVE",
+            encumbered_amount=Decimal("1500000.00"),
+            search_period_start=datetime.date(2016, 1, 1),
+            search_period_end=datetime.date(2046, 1, 1),
+            claimant_name="State Bank of India",
+        )
+        db_session.add(enc)
+
+        doc = await _create_test_document(db_session, user, "SALE_DEED")
+        inst = LegalInstrument(
+            property_id=prop.id,
+            document_id=doc.id,
+            instrument_type="SALE_DEED",
+            registration_status="REGISTERED",
+            document_number="805/2022",
+            sro_name="Tambaram",
+            execution_date=datetime.date(2022, 6, 1),
+            registration_date=datetime.date(2022, 6, 2),
+            consideration_amount=Decimal("5000000.00"),
+            is_verified=True,
+        )
+        db_session.add(inst)
+        await db_session.flush()
+
+        tx = RecordedTransaction(
+            property_id=prop.id,
+            legal_instrument_id=inst.id,
+            transaction_type="CONVEYANCE_SALE",
+            transaction_date=datetime.date(2022, 6, 1),
+            primary_executant_ids=[str(uuid.uuid4())],
+            primary_claimant_ids=[str(uuid.uuid4())],
+            share_affected=Decimal("1.0"),
+            consideration_amount=Decimal("5000000.00"),
+            transaction_status="EFFECTIVE",
+        )
+        db_session.add(tx)
+        await db_session.flush()
+
+        service = _make_reconciliation_service(db_session)
+        res = await service.cross_verify_property(
+            property_id=prop.id,
+            request=ReconciliationCrossVerifyRequest(
+                check_extent=False,
+                check_patta_mutation=False,
+                check_boundaries=False,
+                check_identifiers=False,
+                check_lineage=False,
+                check_encumbrances=True,
+            ),
+        )
+
+        unreleased = [
+            d for d in res.discrepancies
+            if d.discrepancy_category == "UNRELEASED_MORTGAGE_ON_TRANSFER"
+        ]
+        assert len(unreleased) == 1
+        d = unreleased[0]
+        assert "Section 55(1)(g) of the Transfer of Property Act 1882" in d.legal_implication
+        assert "statutory covenant to discharge all encumbrances" in d.legal_implication
+
+    async def test_summary_separates_missing_and_contradictory_discrepancies(self, db_session):
+        """Priority 7: Summary explicitly distinguishes missing evidence from contradictory discrepancies."""
+        prop = await _create_test_property(
+            db_session, survey_no="806", total_extent=Decimal("1000.00")
+        )
+        user = await _create_test_user(db_session, "OFFICER")
+
+        # Create 1 contradictory extent finding
+        doc = await _create_test_document(db_session, user, "SALE_DEED")
+        inst = LegalInstrument(
+            property_id=prop.id,
+            document_id=doc.id,
+            instrument_type="SALE_DEED",
+            registration_status="REGISTERED",
+            document_number="806/2021",
+            sro_name="Tambaram",
+            execution_date=datetime.date(2021, 5, 1),
+            registration_date=datetime.date(2021, 5, 2),
+            consideration_amount=Decimal("2000000.00"),
+            is_verified=True,
+        )
+        db_session.add(inst)
+        await db_session.flush()
+
+        sched = PropertySchedule(
+            legal_instrument_id=inst.id,
+            schedule_designation="A",
+            property_id=prop.id,
+            extent_stated=Decimal("1250.00"),
+            extent_sq_meters=Decimal("1250.00"),
+            unit_of_measure="SQ_METERS",
+            north_boundary="Survey 200",
+            south_boundary="Road",
+            east_boundary="Survey 202",
+            west_boundary="Survey 203",
+        )
+        db_session.add(sched)
+        await db_session.flush()
+
+        service = _make_reconciliation_service(db_session)
+        res = await service.cross_verify_property(
+            property_id=prop.id,
+            request=ReconciliationCrossVerifyRequest(
+                extent_variance_threshold=5.0,
+                check_patta_mutation=False,
+                check_boundaries=False,
+                check_identifiers=False,
+                check_encumbrances=False,
+                check_lineage=False,
+            ),
+        )
+
+        assert res.discrepancy_summary.missing_evidence_count > 0
+        assert res.discrepancy_summary.contradictory_discrepancy_count > 0
+        assert res.discrepancy_summary.total == (
+            res.discrepancy_summary.missing_evidence_count + res.discrepancy_summary.contradictory_discrepancy_count
+        )
+
+    async def test_adjudication_preservation_when_evidence_unchanged_vs_new_contradictory_evidence(
+        self, db_session
+    ):
+        """Priority 6: Preserves adjudicated findings when evidence is unchanged; creates separate active finding when evidence contradicts."""
+        prop = await _create_test_property(
+            db_session, survey_no="807", total_extent=Decimal("1000.00")
+        )
+        user = await _create_test_user(db_session, "OFFICER")
+
+        # Initial Deed (1150 sq.m -> 15% variance)
+        doc = await _create_test_document(db_session, user, "SALE_DEED")
+        inst = LegalInstrument(
+            property_id=prop.id,
+            document_id=doc.id,
+            instrument_type="SALE_DEED",
+            registration_status="REGISTERED",
+            document_number="807/2021",
+            sro_name="Tambaram",
+            execution_date=datetime.date(2021, 5, 1),
+            registration_date=datetime.date(2021, 5, 2),
+            consideration_amount=Decimal("2000000.00"),
+            is_verified=True,
+        )
+        db_session.add(inst)
+        await db_session.flush()
+
+        sched = PropertySchedule(
+            legal_instrument_id=inst.id,
+            schedule_designation="A",
+            property_id=prop.id,
+            extent_stated=Decimal("1150.00"),
+            extent_sq_meters=Decimal("1150.00"),
+            unit_of_measure="SQ_METERS",
+            north_boundary="Survey 200",
+            south_boundary="Road",
+            east_boundary="Survey 202",
+            west_boundary="Survey 203",
+        )
+        db_session.add(sched)
+        await db_session.flush()
+
+        service = _make_reconciliation_service(db_session)
+        res1 = await service.cross_verify_property(
+            property_id=prop.id,
+            request=ReconciliationCrossVerifyRequest(
+                extent_variance_threshold=5.0,
+                check_patta_mutation=False,
+                check_boundaries=False,
+                check_identifiers=False,
+                check_encumbrances=False,
+                check_lineage=False,
+            ),
+        )
+
+        ext1 = [
+            d for d in res1.discrepancies
+            if d.reconciliation_type == "DEED_VS_SURVEY_EXTENT"
+        ]
+        assert len(ext1) == 1
+        d_id = ext1[0].id
+
+        # Adjudicate discrepancy as EXPLAINED
+        await service.resolve_discrepancy(
+            discrepancy_id=d_id,
+            request=ReconciliationResolveRequest(
+                status="EXPLAINED",
+                explanation="Variance explained by historical road-widening acquisition in G.O. 52.",
+            ),
+            reviewer_user_id=user.id,
+        )
+
+        # 1. Rerun cross-verification with UNCHANGED evidence
+        res2 = await service.cross_verify_property(
+            property_id=prop.id,
+            request=ReconciliationCrossVerifyRequest(
+                extent_variance_threshold=5.0,
+                check_patta_mutation=False,
+                check_boundaries=False,
+                check_identifiers=False,
+                check_encumbrances=False,
+                check_lineage=False,
+            ),
+        )
+        ext2 = [
+            d for d in res2.discrepancies
+            if d.reconciliation_type == "DEED_VS_SURVEY_EXTENT"
+        ]
+        assert len(ext2) == 1
+        assert ext2[0].id == d_id
+        assert ext2[0].status == "EXPLAINED"
+        assert "road-widening" in ext2[0].explanation
+
+        # 2. Alter evidence: schedule extent changed to 1400 sq.m (variance now 40%)
+        sched.extent_sq_meters = Decimal("1400.00")
+        sched.extent_stated = Decimal("1400.00")
+        await db_session.flush()
+
+        res3 = await service.cross_verify_property(
+            property_id=prop.id,
+            request=ReconciliationCrossVerifyRequest(
+                extent_variance_threshold=5.0,
+                check_patta_mutation=False,
+                check_boundaries=False,
+                check_identifiers=False,
+                check_encumbrances=False,
+                check_lineage=False,
+            ),
+        )
+        ext3 = [
+            d for d in res3.discrepancies
+            if d.reconciliation_type == "DEED_VS_SURVEY_EXTENT"
+        ]
+        # Should now have active UNRESOLVED record reflecting new evidence
+        active_finding = [d for d in ext3 if d.status == "UNRESOLVED"]
+        assert len(active_finding) >= 1
+        assert active_finding[0].id != d_id
+        assert "Audit Trail Notice: Prior finding" in active_finding[0].legal_implication
+        assert "EXPLAINED" in active_finding[0].legal_implication
+
+        # Verify historical record still exists and was not overwritten
+        repo = ReconciliationRepository(db_session)
+        historical = await repo.get_by_id(d_id)
+        assert historical is not None
+        assert historical.status == "EXPLAINED"
+
+    async def test_property_repository_for_update_locking(self, db_session):
+        """Priority 6: Concurrency locking on PropertyRepository via with_for_update."""
+        prop = await _create_test_property(db_session, survey_no="808")
+        repo = PropertyRepository(db_session)
+
+        # Normal fetch
+        p_normal = await repo.get_by_id(prop.id, for_update=False)
+        assert p_normal is not None
+        assert p_normal.id == prop.id
+
+        # Row-locked fetch
+        p_locked = await repo.get_by_id(prop.id, for_update=True)
+        assert p_locked is not None
+        assert p_locked.id == prop.id

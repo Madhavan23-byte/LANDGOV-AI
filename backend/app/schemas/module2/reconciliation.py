@@ -49,13 +49,25 @@ class ReconciliationCrossVerifyRequest(BaseModel):
         default=5.0,
         ge=0.0,
         le=50.0,
-        description="Configurable percentage threshold above which extent differences flag a discrepancy (default 5%)",
+        description="Configurable institutional heuristic threshold percentage above which extent variance flags an investigation finding (default 5.0%)",
+    )
+    extent_high_threshold: float = Field(
+        default=10.0,
+        ge=0.0,
+        le=50.0,
+        description="Configurable institutional heuristic threshold percentage for HIGH severity extent variance (default 10.0%)",
+    )
+    extent_critical_threshold: float = Field(
+        default=20.0,
+        ge=0.0,
+        le=50.0,
+        description="Configurable institutional heuristic threshold percentage for CRITICAL severity extent variance (default 20.0%)",
     )
     search_window_years: int = Field(
         default=30,
         ge=1,
         le=100,
-        description="Title search examination window in years (default 30)",
+        description="Title search examination window in years under institutional search practice (default 30)",
     )
     check_patta_mutation: bool = Field(
         default=True,
@@ -80,7 +92,7 @@ class ReconciliationCrossVerifyRequest(BaseModel):
 
 
 class ReconciliationDiscrepancySummary(BaseModel):
-    """Summary counts of discrepancies by severity and resolution status."""
+    """Summary counts of discrepancies by severity, resolution status, and nature."""
 
     total: int = 0
     critical: int = 0
@@ -90,6 +102,8 @@ class ReconciliationDiscrepancySummary(BaseModel):
     unresolved: int = 0
     resolved: int = 0
     waived: int = 0
+    missing_evidence_count: int = 0
+    contradictory_discrepancy_count: int = 0
 
 
 class EvidenceCoverageSummary(BaseModel):
@@ -98,6 +112,8 @@ class EvidenceCoverageSummary(BaseModel):
     total_instruments_examined: int = 0
     total_revenue_documents_examined: int = 0
     total_encumbrance_records_examined: int = 0
+    search_window_years: int = 30
+    search_window_basis: str = "CONFIGURABLE_INSTITUTIONAL_SEARCH_PRACTICE"
     search_start_date: Optional[date] = None
     search_end_date: Optional[date] = None
     missing_document_types: List[str] = Field(default_factory=list)

@@ -74,7 +74,7 @@ class ReconciliationService:
         Execute comprehensive multi-record cross-verification across deed records,
         administrative revenue registers, cadastral surveys, and encumbrance certificates.
         """
-        prop = await self._property_repo.get_by_id(property_id)
+        prop = await self._property_repo.get_by_id(property_id, for_update=True)
         if not prop:
             raise EntityNotFoundError(entity="Property", entity_id=str(property_id))
 
@@ -122,6 +122,8 @@ class ReconciliationService:
                 instruments=instruments,
                 revenue_docs=revenue_docs,
                 threshold=Decimal(str(request.extent_variance_threshold)),
+                high_threshold=Decimal(str(request.extent_high_threshold)),
+                critical_threshold=Decimal(str(request.extent_critical_threshold)),
                 collector=discrepancy_records,
             )
 
@@ -213,6 +215,11 @@ class ReconciliationService:
             elif st == "EXPLAINED":
                 summary.resolved += 1
 
+            if r.reconciliation_type == "EVIDENCE_COVERAGE":
+                summary.missing_evidence_count += 1
+            else:
+                summary.contradictory_discrepancy_count += 1
+
         statutory_disclaimers = (
             "STATUTORY RECONCILIATION NOTICE: Cross-verification findings are derived by automated deterministic "
             "comparison between registered instruments, administrative revenue registers, cadastral survey extents, "
@@ -286,6 +293,11 @@ class ReconciliationService:
                 summary.waived += 1
             elif st == "EXPLAINED":
                 summary.resolved += 1
+
+            if r.reconciliation_type == "EVIDENCE_COVERAGE":
+                summary.missing_evidence_count += 1
+            else:
+                summary.contradictory_discrepancy_count += 1
 
         filtered = all_records
         if status:
@@ -399,7 +411,13 @@ class ReconciliationService:
                 )
 
                 if not matched:
-                    registered_owners_str = ", ".join(o.party_name for o in presumptive_owners)
+                    has_disputed = any(getattr(o, "is_disputed", False) for o in presumptive_owners)
+                    owner_desc = ", ".join(
+                        f"{o.party_name} (share: {getattr(o, 'share', 1.0):.2f}{', DISPUTED' if getattr(o, 'is_disputed', False) else ''})"
+                        for o in presumptive_owners
+                    )
+                    disputed_note = " (including disputed candidate interests)" if has_disputed else ""
+
                     collector.append(
                         ReconciliationRecord(
                             property_id=property_id,
@@ -409,14 +427,15 @@ class ReconciliationService:
                             status="UNRESOLVED",
                             legal_instrument_id=latest_deed.id if latest_deed else None,
                             revenue_document_id=p_doc.id,
-                            registered_value=registered_owners_str,
+                            registered_value=owner_desc,
                             revenue_value=pattadar,
                             legal_implication=(
-                                f"Registered title deed indicates title in presumptive owner '{registered_owners_str}', "
-                                f"yet administrative Patta/Khatauni record (Doc ID: {p_doc.id}) stands in the name of '{pattadar}'. "
-                                "Under Supreme Court doctrine (*Sawarni v. Inder Kaur*, 1996 6 SCC 223; *Bhimabai*, 2019 5 SCC 219), "
-                                "revenue mutation entries do not confer or extinguish legal title, but an un-mutated transfer "
-                                "creates a revenue gap and exposure to competing fiscal claims."
+                                f"Candidate lineage analysis identifies presumptive ownership interest in '{owner_desc}'{disputed_note}, "
+                                f"whereas administrative Patta/Khatauni record (Doc ID: {p_doc.id}) lists landholder as '{pattadar}'. "
+                                "Under settled Supreme Court jurisprudence (*Sawarni v. Inder Kaur*, 1996 6 SCC 223; *Bhimabai Mahadeo Kambekar*, 2019 5 SCC 219), "
+                                "administrative revenue mutation entries do not confer or extinguish legal title, and do not judicially establish ownership, "
+                                "serving strictly fiscal purposes for land revenue assessment. This variance represents an administrative "
+                                "record divergence requiring revenue mutation verification rather than conclusive evidence of title invalidity."
                             ),
                         )
                     )
@@ -429,10 +448,12 @@ class ReconciliationService:
         revenue_docs: List[Document],
         threshold: Decimal,
         collector: List[ReconciliationRecord],
+        high_threshold: Decimal = Decimal("10.0"),
+        critical_threshold: Decimal = Decimal("20.0"),
     ) -> None:
         """
         ExtentReconciler: Calculate percentage variance between deed extent, revenue extent,
-        and cadastral master parcel extent.
+        and cadastral master parcel extent using configurable institutional heuristics.
         """
         cadastral_extent = prop.total_extent_sq_meters
 
@@ -456,7 +477,7 @@ class ReconciliationService:
             var_pct = (diff / deed_extent) * Decimal("100.0")
 
             if var_pct > threshold:
-                severity = "CRITICAL" if var_pct > Decimal("20.0") else ("HIGH" if var_pct > Decimal("10.0") else "MEDIUM")
+                severity = "CRITICAL" if var_pct > critical_threshold else ("HIGH" if var_pct > high_threshold else "MEDIUM")
                 collector.append(
                     ReconciliationRecord(
                         property_id=property_id,
@@ -470,9 +491,10 @@ class ReconciliationService:
                         variance_percentage=round(var_pct, 2),
                         legal_implication=(
                             f"Extent disparity between registered deed schedule ({deed_extent:,.2f} sq.m) and master "
-                            f"cadastral parcel ({cadastral_extent:,.2f} sq.m) is {var_pct:.2f}%, exceeding the allowable "
-                            f"threshold of {threshold}%. Disparities above 5% typically stem from unrecorded subdivisions, "
-                            f"boundary encroachment, or non-standard customary area unit conversion."
+                            f"cadastral parcel ({cadastral_extent:,.2f} sq.m) is {var_pct:.2f}%, exceeding the configured institutional "
+                            f"examination threshold of {threshold}%. Disparities reflect potential area variations that warrant verification "
+                            "of resurvey records, private subdivisions, rounding margins, or customary unit conversion differences; "
+                            "this finding is an institutional risk heuristic and does not imply proven boundary encroachment or invalidity of title."
                         ),
                     )
                 )
@@ -490,7 +512,7 @@ class ReconciliationService:
                             diff = abs(deed_extent - rev_extent)
                             var_pct = (diff / deed_extent) * Decimal("100.0")
                             if var_pct > threshold:
-                                severity = "CRITICAL" if var_pct > Decimal("20.0") else ("HIGH" if var_pct > Decimal("10.0") else "MEDIUM")
+                                severity = "CRITICAL" if var_pct > critical_threshold else ("HIGH" if var_pct > high_threshold else "MEDIUM")
                                 collector.append(
                                     ReconciliationRecord(
                                         property_id=property_id,
@@ -505,8 +527,9 @@ class ReconciliationService:
                                         variance_percentage=round(var_pct, 2),
                                         legal_implication=(
                                             f"Conveyance deed conveys {deed_extent:,.2f} sq.m, whereas revenue Patta "
-                                            f"records {rev_extent:,.2f} sq.m ({var_pct:.2f}% variance). Indicates possible "
-                                            "excess conveyance beyond revenue entitlement or unmutated partial sale."
+                                            f"records {rev_extent:,.2f} sq.m ({var_pct:.2f}% variance under institutional threshold {threshold}%). "
+                                            "Indicates possible area variation between registered conveyance and revenue records, "
+                                            "warranting mutation measurement verification rather than presumptive defect of title."
                                         ),
                                     )
                                 )
@@ -559,8 +582,9 @@ class ReconciliationService:
                         legal_implication=(
                             f"Boundary drift detected between Deed {curr_inst.document_number} ({curr_inst.execution_date}) "
                             f"and subsequent Deed {next_inst.document_number} ({next_inst.execution_date}): {'; '.join(drifts)}. "
-                            "Significant shifts in physical abutting landmarks without recorded partition require on-ground "
-                            "Field Measurement Book (FMB) survey verification."
+                            "Significant shifts in physical abutting landmarks may reflect intervening resurvey, neighbor parcel renumbering, "
+                            "private subdivisions, or customary identifier evolution. This represents an investigative discrepancy trigger "
+                            "requiring on-ground Field Measurement Book (FMB) survey verification rather than an automatic finding of boundary encroachment."
                         ),
                     )
                 )
@@ -644,9 +668,12 @@ class ReconciliationService:
                             variance_percentage=round((total_share - Decimal("1.0")) * Decimal("100.0"), 2),
                             legal_implication=(
                                 f"Rival conveyances detected: Grantor alienated an aggregate share of {total_share:.2f} "
-                                f"(>100%) across deeds: {', '.join(doc_refs)}. Under Sections 47 and 48 of the Registration "
-                                "Act 1908, the prior registered instrument operates with priority, rendering subsequent transfers "
-                                "of the already-alienated share legally voidable."
+                                f"(>100%) across deeds: {', '.join(doc_refs)}. Under Section 48 of the Transfer of Property "
+                                "Act 1882 (priority of rights created by transfer) read with Section 47 of the Registration "
+                                "Act 1908 (effect of registration relating back to date of execution), an earlier-executed "
+                                "registered transfer takes priority over subsequent transfers by the same grantor. "
+                                "This creates competing and inconsistent claims requiring civil title adjudication; "
+                                "subsequent transfers are not automatically declared void or invalid by automated analysis."
                             ),
                         )
                     )
@@ -674,8 +701,10 @@ class ReconciliationService:
                             revenue_value=f"Grantor acquisition date: {acq_dates[eid]}",
                             legal_implication=(
                                 f"Chronological inversion detected: Transaction {doc_num} is dated {tx.transaction_date}, "
-                                f"which antedates grantor acquisition date {acq_dates[eid]}. Under nemo dat quod non habet, "
-                                "a grantor cannot alienate title before acquiring lawful ownership."
+                                f"which antedates grantor acquisition date {acq_dates[eid]}. Under the doctrine of "
+                                "*nemo dat quod non habet* (Section 7, Transfer of Property Act 1882), a person can transfer "
+                                "only the title they hold at the time of conveyance. This indicates a candidate lineage irregularity "
+                                "requiring chain-of-title verification without an automated judicial invalidation declaration."
                             ),
                         )
                     )
@@ -742,8 +771,10 @@ class ReconciliationService:
                                 legal_implication=(
                                     f"Conveyance Deed {doc_num} was executed on {conv.transaction_date} while an active mortgage "
                                     f"of Rs {charge.encumbered_amount or 0:,.2f} in favor of {charge.claimant_name} remained unreleased. "
-                                    "Under Section 55(1)(g) of the Transfer of Property Act 1882, the property remains encumbered, "
-                                    "and the purchaser takes title subject to the outstanding mortgage liability."
+                                    "Under Section 55(1)(g) of the Transfer of Property Act 1882, the seller is subject to a statutory "
+                                    "covenant to discharge all encumbrances existing on the property at the date of sale, unless expressly "
+                                    "sold subject thereto. In the absence of discharge or assumption recitals, the mortgage burden remains "
+                                    "attached to the property."
                                 ),
                             )
                         )
@@ -794,8 +825,9 @@ class ReconciliationService:
                     severity="HIGH",
                     status="UNRESOLVED",
                     legal_implication=(
-                        f"No certified Encumbrance Certificate (Form 15/16) uploaded for mandatory {search_window_years}-year "
-                        "title examination window. Encumbrance state is completely unverified against SRO Book II registers."
+                        f"No certified Encumbrance Certificate (Form 15/16) uploaded for configured institutional "
+                        f"{search_window_years}-year title examination window. Encumbrance state is completely unverified "
+                        "against SRO Book II registers."
                     ),
                 )
             )
@@ -844,7 +876,7 @@ class ReconciliationService:
 
         notes = (
             f"Examined {len(instruments)} legal instruments, {len(revenue_docs)} revenue documents, and {len(encumbrances)} "
-            f"encumbrance records spanning {search_window_years} years. "
+            f"encumbrance records spanning configured institutional {search_window_years}-year examination window. "
             f"{'Missing key record types: ' + ', '.join(missing) if missing else 'All standard title record categories examined.'}"
         )
 
@@ -852,6 +884,8 @@ class ReconciliationService:
             total_instruments_examined=len(instruments),
             total_revenue_documents_examined=len(revenue_docs),
             total_encumbrance_records_examined=len(encumbrances),
+            search_window_years=search_window_years,
+            search_window_basis="CONFIGURABLE_INSTITUTIONAL_SEARCH_PRACTICE",
             search_start_date=start_date,
             search_end_date=end_date,
             missing_document_types=missing,
@@ -864,7 +898,9 @@ class ReconciliationService:
         """
         Persist a discrepancy finding idempotently:
         - If an identical unresolved record exists, update details.
-        - If already resolved/waived by human reviewer, preserve resolution and audit trail!
+        - If already resolved/waived by human reviewer with unchanged evidence, preserve resolution and audit trail!
+        - If already resolved/waived but new contradictory evidence has emerged, preserve the historical adjudication
+          untouched and create a separate active finding.
         - If new, insert.
         """
         existing = await self._recon_repo.get_existing_unresolved(
@@ -885,6 +921,7 @@ class ReconciliationService:
 
         # Check if record was already resolved/waived by reviewer to avoid re-raising
         resolved_records = await self._recon_repo.get_by_property(candidate.property_id)
+        prior_adjudicated: Optional[ReconciliationRecord] = None
         for r in resolved_records:
             if (
                 r.reconciliation_type == candidate.reconciliation_type
@@ -892,8 +929,34 @@ class ReconciliationService:
                 and r.legal_instrument_id == candidate.legal_instrument_id
                 and r.status in ("RESOLVED", "WAIVED", "EXPLAINED")
             ):
-                # Preserved in audit history
-                return r
+                # Check whether underlying evidence is unchanged
+                evidence_unchanged = (
+                    r.registered_value == candidate.registered_value
+                    and r.revenue_value == candidate.revenue_value
+                    and (
+                        (r.variance_percentage is None and candidate.variance_percentage is None)
+                        or (
+                            r.variance_percentage is not None
+                            and candidate.variance_percentage is not None
+                            and abs(Decimal(str(r.variance_percentage)) - Decimal(str(candidate.variance_percentage))) < Decimal("0.01")
+                        )
+                    )
+                )
+                if evidence_unchanged:
+                    # Preserved in audit history
+                    return r
+                prior_adjudicated = r
+
+        if prior_adjudicated:
+            # New contradictory evidence has emerged!
+            # Preserve historical adjudication (do not alter prior_adjudicated) and create a separate active finding
+            candidate.legal_implication = (
+                f"{candidate.legal_implication} [Audit Trail Notice: Prior finding {prior_adjudicated.id} was adjudicated "
+                f"as '{prior_adjudicated.status}' on registered='{prior_adjudicated.registered_value}', "
+                f"revenue='{prior_adjudicated.revenue_value}'. New contradictory evidence detected; "
+                "separate active finding initiated while preserving historical adjudication record]."
+            )
+            return await self._recon_repo.create_record(candidate)
 
         return await self._recon_repo.create_record(candidate)
 
