@@ -15,7 +15,7 @@ References:
 import datetime
 import uuid
 from decimal import Decimal
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -63,6 +63,9 @@ class LineageService:
         search_window_years: int = 30,
         reference_date: Optional[datetime.date] = None,
         extent_discrepancy_threshold: Optional[Decimal] = None,
+        proceeding_status: Optional[str] = None,
+        proceeding_filing_date: Optional[datetime.date] = None,
+        guideline_context: Optional[Dict[str, Any]] = None,
     ) -> LineageSynthesizeResult:
         """
         Synthesize candidate lineage relationships for a property parcel.
@@ -72,6 +75,9 @@ class LineageService:
             search_window_years: Historical evaluation window in years (default: 30).
             reference_date: Cutoff date for evaluation.
             extent_discrepancy_threshold: Configurable percentage threshold for area discrepancies.
+            proceeding_status: BSA Sec 170(2) transitional context (PENDING_PRE_JULY_2024 / INITIATED_ON_OR_AFTER_JULY_2024).
+            proceeding_filing_date: Filing date of relevant proceeding.
+            guideline_context: Institutional search practice metadata.
 
         Returns:
             LineageSynthesizeResult with newly created candidate edges and detected gaps.
@@ -88,6 +94,9 @@ class LineageService:
             search_window_years=search_window_years,
             reference_date=reference_date,
             extent_discrepancy_threshold=extent_discrepancy_threshold,
+            proceeding_status=proceeding_status,
+            proceeding_filing_date=proceeding_filing_date,
+            guideline_context=guideline_context,
         )
 
     async def get_lineage_graph(
@@ -196,6 +205,9 @@ class LineageService:
         search_window_years: int = 30,
         reference_date: Optional[datetime.date] = None,
         extent_discrepancy_threshold: Optional[Decimal] = None,
+        proceeding_status: Optional[str] = None,
+        proceeding_filing_date: Optional[datetime.date] = None,
+        guideline_context: Optional[Dict[str, Any]] = None,
     ) -> List[GapFinding]:
         """
         Evaluate and return all title gap findings for a property.
@@ -205,6 +217,9 @@ class LineageService:
             search_window_years: Investigation search window in years (default: 30).
             reference_date: Cutoff date.
             extent_discrepancy_threshold: Configurable percentage threshold for area discrepancies.
+            proceeding_status: Legal proceeding status under BSA 2023 Sec 170(2).
+            proceeding_filing_date: Filing date of relevant proceeding.
+            guideline_context: Institutional search practice metadata.
 
         Returns:
             List of GapFinding objects.
@@ -225,6 +240,9 @@ class LineageService:
             transactions=transactions,
             search_window_years=search_window_years,
             reference_date=reference_date,
+            proceeding_status=proceeding_status,
+            proceeding_filing_date=proceeding_filing_date,
+            guideline_context=guideline_context,
         )
         missing_link_findings = self._gap_detector.detect_missing_links(
             transactions=transactions,

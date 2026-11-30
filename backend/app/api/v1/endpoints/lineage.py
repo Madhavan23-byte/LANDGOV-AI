@@ -15,9 +15,10 @@ References:
     - Module 2 Phase 0: docs/module-2-phase-0/api_specification.md (Section 3.3)
 """
 
+import datetime
 import uuid
 from decimal import Decimal
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -86,6 +87,9 @@ async def synthesize_lineage(
     property_id: uuid.UUID,
     search_window_years: int = Query(30, ge=1, le=100, description="Evaluation search window in years"),
     extent_discrepancy_threshold: float = Query(5.0, ge=0.1, le=100.0, description="Area discrepancy threshold percentage (defaults to 5.0%)"),
+    proceeding_status: Optional[str] = Query(None, description="Transitional proceeding context: PENDING_PRE_JULY_2024, INITIATED_ON_OR_AFTER_JULY_2024, or None"),
+    proceeding_filing_date: Optional[datetime.date] = Query(None, description="Filing date of proceeding to determine BSA Sec 170(2) transitional regime"),
+    guideline_source: Optional[str] = Query(None, description="Institutional guideline source (e.g. Customary practice, Bank policy name)"),
     current_user=Depends(
         require_role("REVIEWER", "OFFICER", "SUPERVISOR", "ADMIN")
     ),
@@ -93,10 +97,14 @@ async def synthesize_lineage(
 ) -> LineageSynthesizeResponse:
     """Synthesize candidate lineage relationships (write operation)."""
     service = _make_lineage_service(db)
+    guideline_context = {"guideline_source": guideline_source} if guideline_source else None
     result = await service.synthesize_lineage(
         property_id=property_id,
         search_window_years=search_window_years,
         extent_discrepancy_threshold=Decimal(str(extent_discrepancy_threshold)),
+        proceeding_status=proceeding_status,
+        proceeding_filing_date=proceeding_filing_date,
+        guideline_context=guideline_context,
     )
     return LineageSynthesizeResponse(
         property_id=result.property_id,
@@ -247,6 +255,9 @@ async def get_property_gap_findings(
     property_id: uuid.UUID,
     search_window_years: int = Query(30, ge=1, le=100, description="Search window duration"),
     extent_discrepancy_threshold: float = Query(5.0, ge=0.1, le=100.0, description="Area discrepancy threshold percentage (defaults to 5.0%)"),
+    proceeding_status: Optional[str] = Query(None, description="Transitional proceeding context: PENDING_PRE_JULY_2024, INITIATED_ON_OR_AFTER_JULY_2024, or None"),
+    proceeding_filing_date: Optional[datetime.date] = Query(None, description="Filing date of proceeding to determine BSA Sec 170(2) transitional regime"),
+    guideline_source: Optional[str] = Query(None, description="Institutional guideline source (e.g. Customary practice, Bank policy name)"),
     _current_user=Depends(
         require_role("VIEWER", "REVIEWER", "OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN", "AUDITOR")
     ),
@@ -254,10 +265,14 @@ async def get_property_gap_findings(
 ) -> List[Dict[str, Any]]:
     """Inspect detected title gaps and discrepancies (read-only)."""
     service = _make_lineage_service(db)
+    guideline_context = {"guideline_source": guideline_source} if guideline_source else None
     findings = await service.get_gap_findings(
         property_id=property_id,
         search_window_years=search_window_years,
         extent_discrepancy_threshold=Decimal(str(extent_discrepancy_threshold)),
+        proceeding_status=proceeding_status,
+        proceeding_filing_date=proceeding_filing_date,
+        guideline_context=guideline_context,
     )
     return [
         {

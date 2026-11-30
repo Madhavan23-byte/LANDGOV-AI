@@ -1246,33 +1246,180 @@ class TestPhase41LegalAndAnalyticalIntegrity:
     def test_30_year_evidentiary_presumption_and_transitional_regimes(self):
         """
         Verify:
-        - Section 90 IEA applies to instruments pre-July 1, 2024 (under BSA Sec 170 savings).
-        - Section 92 BSA applies to instruments on/after July 1, 2024.
-        - Search window is explicitly labeled as institutional practice, NOT statutory mandate.
+        - Evidentiary presumption under BSA Sec 92 / IEA Sec 90 is an evidentiary rule of proof,
+          NOT a mandatory title-search period.
+        - Institutional search practice metadata is explicitly captured and distinguished from statutory mandates.
+        - Evidentiary regime attribution respects Section 170(2) BSA context and does NOT guess based on execution date.
         """
         detector = LineageGapDetector()
 
-        # Case A: Earliest transaction is dated 2015 (pre-BSA transitional cutoff)
-        tx_pre_bsa = DummyTx(tx_date=datetime.date(2015, 1, 1))
-        findings_pre = detector.evaluate_search_window(
-            transactions=[tx_pre_bsa],
+        # Case A: Pending proceeding initiated prior to 1 July 2024 -> IEA 1872 applies under BSA Sec 170(2)
+        tx_old = DummyTx(tx_date=datetime.date(2015, 1, 1))
+        findings_pending = detector.evaluate_search_window(
+            transactions=[tx_old],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+            proceeding_status="PENDING_PRE_JULY_2024",
+        )
+        gap_pending = next(f for f in findings_pending if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap_pending.evidence_context["search_window_basis"] == "INSTITUTIONAL_CONVEYANCING_PRACTICE"
+        assert gap_pending.evidence_context["applicable_evidence_statute"] == "IEA_1872_SEC_90"
+        assert gap_pending.evidence_context["evidentiary_regime_status"] == "CONFIRMED"
+        assert "Section 170(2) BSA savings" in gap_pending.evidence_context["evidentiary_statute_context"]
+
+        # Case B: Proceeding instituted on or after 1 July 2024 -> BSA 2023 Sec 92 applies
+        findings_post = detector.evaluate_search_window(
+            transactions=[tx_old],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+            proceeding_status="INITIATED_ON_OR_AFTER_JULY_2024",
+        )
+        gap_post = next(f for f in findings_post if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap_post.evidence_context["applicable_evidence_statute"] == "BSA_2023_SEC_92"
+        assert gap_post.evidence_context["evidentiary_regime_status"] == "CONFIRMED"
+
+        # Case C: Document execution date alone without proceeding facts yields LEGAL_REGIME_REQUIRES_REVIEW
+        findings_unspecified = detector.evaluate_search_window(
+            transactions=[tx_old],
             search_window_years=30,
             reference_date=datetime.date(2025, 1, 1),
         )
-        gap_pre = next(f for f in findings_pre if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
-        assert gap_pre.evidence_context["search_window_basis"] == "INSTITUTIONAL_CONVEYANCING_PRACTICE"
-        assert "Section 170 savings" in gap_pre.evidence_context["applicable_evidence_statute"]
-        assert "not mandatory search mandate" in gap_pre.evidence_context["statutory_rule_distinction"]
+        gap_unspecified = next(f for f in findings_unspecified if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap_unspecified.evidence_context["applicable_evidence_statute"] == "LEGAL_REGIME_REQUIRES_REVIEW"
+        assert gap_unspecified.evidence_context["evidentiary_regime_status"] == "REQUIRES_REVIEW"
+        assert "LEGAL_REGIME_REQUIRES_REVIEW" in gap_unspecified.description
 
-        # Case B: Earliest transaction is dated post-July 1, 2024
-        tx_post_bsa = DummyTx(tx_date=datetime.date(2024, 8, 1))
-        findings_post = detector.evaluate_search_window(
-            transactions=[tx_post_bsa],
-            search_window_years=5,
-            reference_date=datetime.date(2026, 8, 1),
+    def test_bsa_170_pending_proceedings_attribution(self):
+        """
+        Verify BSA Section 170(2) savings clause:
+        - When proceeding_filing_date is before 1 July 2024 (e.g. 2024-06-15), IEA Section 90 is applied.
+        - When proceeding_status is PENDING_PRE_JULY_2024, IEA Section 90 is applied.
+        """
+        detector = LineageGapDetector()
+        tx = DummyTx(tx_date=datetime.date(2010, 1, 1))
+
+        # Test via proceeding_filing_date before July 1, 2024
+        findings1 = detector.evaluate_search_window(
+            transactions=[tx],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+            proceeding_filing_date=datetime.date(2024, 6, 15),
         )
-        gap_post = next(f for f in findings_post if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
-        assert "Section 92 BSA" in gap_post.evidence_context["applicable_evidence_statute"]
+        gap1 = next(f for f in findings1 if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap1.evidence_context["evidentiary_regime"] == "IEA_1872_SEC_90"
+        assert gap1.evidence_context["evidentiary_regime_status"] == "CONFIRMED"
+
+        # Test via proceeding_status
+        findings2 = detector.evaluate_search_window(
+            transactions=[tx],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+            proceeding_status="PENDING_PRE_JULY_2024",
+        )
+        gap2 = next(f for f in findings2 if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap2.evidence_context["evidentiary_regime"] == "IEA_1872_SEC_90"
+        assert gap2.evidence_context["evidentiary_regime_status"] == "CONFIRMED"
+
+    def test_bsa_170_post_july_2024_proceedings_attribution(self):
+        """
+        Verify that proceedings initiated on or after 1 July 2024 apply BSA Section 92,
+        even for ancient documents executed decades earlier.
+        """
+        detector = LineageGapDetector()
+        ancient_tx = DummyTx(tx_date=datetime.date(1950, 1, 1))
+
+        # Even for a 1950 deed, a proceeding initiated in August 2024 is governed by BSA 2023 Sec 92
+        findings = detector.evaluate_search_window(
+            transactions=[ancient_tx],
+            search_window_years=80,
+            reference_date=datetime.date(2025, 1, 1),
+            proceeding_filing_date=datetime.date(2024, 8, 1),
+        )
+        gap = next(f for f in findings if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap.evidence_context["evidentiary_regime"] == "BSA_2023_SEC_92"
+        assert gap.evidence_context["evidentiary_regime_status"] == "CONFIRMED"
+
+    def test_bsa_170_absence_of_proceeding_facts_requires_review(self):
+        """
+        Verify that document execution date (whether pre-2024 or post-2024) does NOT determine
+        the evidentiary regime when proceeding context is absent:
+        Both return LEGAL_REGIME_REQUIRES_REVIEW without guessing.
+        """
+        detector = LineageGapDetector()
+
+        # Deed executed in 1995 without proceeding facts
+        tx_old = DummyTx(tx_date=datetime.date(1995, 1, 1))
+        findings_old = detector.evaluate_search_window(
+            transactions=[tx_old],
+            search_window_years=35,
+            reference_date=datetime.date(2025, 1, 1),
+        )
+        gap_old = next(f for f in findings_old if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap_old.evidence_context["evidentiary_regime"] == "LEGAL_REGIME_REQUIRES_REVIEW"
+        assert gap_old.evidence_context["evidentiary_regime_status"] == "REQUIRES_REVIEW"
+
+        # Deed executed in 2025 without proceeding facts
+        tx_new = DummyTx(tx_date=datetime.date(2025, 2, 1))
+        findings_new = detector.evaluate_search_window(
+            transactions=[tx_new],
+            search_window_years=5,
+            reference_date=datetime.date(2026, 1, 1),
+        )
+        gap_new = next(f for f in findings_new if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap_new.evidence_context["evidentiary_regime"] == "LEGAL_REGIME_REQUIRES_REVIEW"
+        assert gap_new.evidence_context["evidentiary_regime_status"] == "REQUIRES_REVIEW"
+
+        # Empty transactions list without proceeding facts
+        findings_empty = detector.evaluate_search_window(
+            transactions=[],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+        )
+        assert findings_empty[0].evidence_context["evidentiary_regime"] == "LEGAL_REGIME_REQUIRES_REVIEW"
+
+    def test_institutional_search_practice_metadata_provenance(self):
+        """
+        Verify:
+        - Default institutional search metadata is properly attached with is_statutory_mandate=False.
+        - Custom guideline context overrides source and authority while preserving is_statutory_mandate=False.
+        """
+        detector = LineageGapDetector()
+        tx = DummyTx(tx_date=datetime.date(2010, 1, 1))
+
+        # Default metadata
+        findings_default = detector.evaluate_search_window(
+            transactions=[tx],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+        )
+        meta_default = findings_default[0].evidence_context["institutional_search_metadata"]
+        assert meta_default["guideline_source"] == "CUSTOMARY_CONVEYANCING_PRACTICE"
+        assert meta_default["issuing_authority"] == "NON_STATUTORY_CONVEYANCING_STANDARD"
+        assert meta_default["version"] == "2026.1"
+        assert meta_default["effective_date"] == "CUSTOMARY"
+        assert meta_default["is_statutory_mandate"] is False
+        assert "risk-management" in meta_default["applicability"].lower()
+
+        # Custom metadata override
+        custom_ctx = {
+            "guideline_source": "SBI_HOUSING_LOAN_TITLE_INVESTIGATION_POLICY",
+            "issuing_authority": "State Bank of India Legal Operations",
+            "version": "2024.2",
+            "effective_date": "2024-04-01",
+            "applicability": "Mandatory internal title-verification norm for retail housing advances up to Rs 5 Crore.",
+        }
+        findings_custom = detector.evaluate_search_window(
+            transactions=[tx],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+            guideline_context=custom_ctx,
+        )
+        meta_custom = findings_custom[0].evidence_context["institutional_search_metadata"]
+        assert meta_custom["guideline_source"] == "SBI_HOUSING_LOAN_TITLE_INVESTIGATION_POLICY"
+        assert meta_custom["issuing_authority"] == "State Bank of India Legal Operations"
+        assert meta_custom["version"] == "2024.2"
+        assert meta_custom["effective_date"] == "2024-04-01"
+        assert meta_custom["is_statutory_mandate"] is False
 
     def test_article_65_adverse_possession_distinction(self):
         """
@@ -1542,3 +1689,22 @@ class TestPhase41LegalAndAnalyticalIntegrity:
         )
         assert gaps_resp.status_code == 200
         assert isinstance(gaps_resp.json(), list)
+
+        # 4. Gaps endpoint supports transitional context and institutional guideline parameters
+        gaps_phase42_resp = await env["client"].get(
+            f"/api/v1/lineage/{prop.id}/gaps",
+            params={
+                "search_window_years": 60,
+                "proceeding_status": "PENDING_PRE_JULY_2024",
+                "guideline_source": "STATE_BAR_CONVEYANCING_MANUAL",
+            },
+            headers=_auth_token(env["viewer"]),
+        )
+        assert gaps_phase42_resp.status_code == 200
+        phase42_findings = gaps_phase42_resp.json()
+        assert isinstance(phase42_findings, list)
+        root_gaps = [f for f in phase42_findings if "Root of Title Gap" in f.get("title", "")]
+        assert len(root_gaps) >= 1
+        ctx = root_gaps[0].get("evidence_context", {})
+        assert ctx.get("evidentiary_regime") == "IEA_1872_SEC_90"
+        assert ctx.get("institutional_search_metadata", {}).get("guideline_source") == "STATE_BAR_CONVEYANCING_MANUAL"

@@ -86,6 +86,9 @@ class LineageRelationshipEngine:
         search_window_years: int = 30,
         reference_date: Optional[datetime.date] = None,
         extent_discrepancy_threshold: Optional[Decimal] = None,
+        proceeding_status: Optional[str] = None,
+        proceeding_filing_date: Optional[datetime.date] = None,
+        guideline_context: Optional[Dict[str, Any]] = None,
     ) -> LineageSynthesizeResult:
         """
         Synthesize candidate lineage relationships and evaluate title gaps for a property.
@@ -94,6 +97,10 @@ class LineageRelationshipEngine:
             property_id: Cadastral parcel UUID.
             search_window_years: Investigation search window in years (default: 30).
             reference_date: Cutoff reference date (defaults to today).
+            extent_discrepancy_threshold: Configurable threshold for extent discrepancies.
+            proceeding_status: BSA Sec 170(2) transitional context (PENDING_PRE_JULY_2024 / INITIATED_ON_OR_AFTER_JULY_2024).
+            proceeding_filing_date: Filing date of proceeding for transitional attribution.
+            guideline_context: Institutional search practice metadata.
 
         Returns:
             LineageSynthesizeResult summarizing newly synthesized edges and gap findings.
@@ -111,6 +118,9 @@ class LineageRelationshipEngine:
                 transactions=[],
                 search_window_years=search_window_years,
                 reference_date=reference_date,
+                proceeding_status=proceeding_status,
+                proceeding_filing_date=proceeding_filing_date,
+                guideline_context=guideline_context,
             )
             return LineageSynthesizeResult(
                 property_id=property_id,
@@ -321,6 +331,9 @@ class LineageRelationshipEngine:
             transactions=transactions,
             search_window_years=search_window_years,
             reference_date=reference_date,
+            proceeding_status=proceeding_status,
+            proceeding_filing_date=proceeding_filing_date,
+            guideline_context=guideline_context,
         )
         missing_link_findings = self._gap_detector.detect_missing_links(
             transactions=transactions,

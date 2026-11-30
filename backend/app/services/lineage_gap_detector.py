@@ -60,8 +60,21 @@ class LineageGapDetector:
     # Ancient document presumption under IEA Sec 90 / BSA Sec 92
     ANCIENT_DOCUMENT_YEARS = 30
 
-    # Bharatiya Sakshya Adhiniyam, 2023 transitional cutoff date (Section 170 savings)
+    # Bharatiya Sakshya Adhiniyam, 2023 transitional cutoff date (Section 170(2) savings)
     BSA_TRANSITIONAL_CUTOFF = datetime.date(2024, 7, 1)
+
+    # Baseline provenance metadata for non-statutory institutional search practices
+    DEFAULT_GUIDELINE_METADATA = {
+        "guideline_source": "CUSTOMARY_CONVEYANCING_PRACTICE",
+        "issuing_authority": "NON_STATUTORY_CONVEYANCING_STANDARD",
+        "version": "2026.1",
+        "effective_date": "CUSTOMARY",
+        "applicability": (
+            "Customary institutional risk-management practice for title investigation. "
+            "Specific lending policies vary across institutions and do not constitute universal statutory mandates."
+        ),
+        "is_statutory_mandate": False,
+    }
 
     def __init__(
         self,
@@ -74,6 +87,9 @@ class LineageGapDetector:
         transactions: List[Any],
         search_window_years: int = 30,
         reference_date: Optional[datetime.date] = None,
+        proceeding_status: Optional[str] = None,
+        proceeding_filing_date: Optional[datetime.date] = None,
+        guideline_context: Optional[Dict[str, Any]] = None,
     ) -> List[GapFinding]:
         """
         Evaluate whether the documentary chain covers the requested search window.
@@ -82,6 +98,10 @@ class LineageGapDetector:
             transactions: List of RecordedTransaction entities sorted chronologically.
             search_window_years: Number of years to investigate (default: 30).
             reference_date: Reference end date (defaults to today).
+            proceeding_status: Legal proceeding status under BSA 2023 Sec 170(2)
+                ("PENDING_PRE_JULY_2024", "INITIATED_ON_OR_AFTER_JULY_2024", or None).
+            proceeding_filing_date: Filing date of relevant proceeding.
+            guideline_context: Metadata for institutional search guidelines.
 
         Returns:
             List of GapFinding objects related to window coverage and gaps.
@@ -93,6 +113,43 @@ class LineageGapDetector:
         window_start_date = reference_date.replace(
             year=reference_date.year - search_window_years
         )
+
+        guideline_meta = dict(self.DEFAULT_GUIDELINE_METADATA)
+        if guideline_context:
+            for k, v in guideline_context.items():
+                if v is not None:
+                    guideline_meta[k] = v
+        guideline_meta["search_window_years"] = search_window_years
+        guideline_meta["is_statutory_mandate"] = False
+
+        # Determine evidentiary regime under BSA 2023 Section 170(2) transitional provisions:
+        # Section 170(2) preserves IEA 1872 strictly for applications, trials, inquiries, investigations,
+        # proceedings or appeals pending immediately before 1 July 2024.
+        # It does NOT make instrument execution date the rule for choosing between IEA Sec 90 and BSA Sec 92.
+        # If transitional proceeding context is absent, the system does not guess, returning LEGAL_REGIME_REQUIRES_REVIEW.
+        if proceeding_status == "PENDING_PRE_JULY_2024" or (
+            proceeding_filing_date and proceeding_filing_date < self.BSA_TRANSITIONAL_CUTOFF
+        ):
+            applicable_regime = "IEA_1872_SEC_90"
+            regime_desc = (
+                "Section 90 IEA (Indian Evidence Act, 1872) applies by virtue of Section 170(2) BSA savings "
+                "because this matter relates to a proceeding pending immediately before 1 July 2024."
+            )
+        elif proceeding_status == "INITIATED_ON_OR_AFTER_JULY_2024" or (
+            proceeding_filing_date and proceeding_filing_date >= self.BSA_TRANSITIONAL_CUTOFF
+        ):
+            applicable_regime = "BSA_2023_SEC_92"
+            regime_desc = (
+                "Section 92 BSA (Bharatiya Sakshya Adhiniyam, 2023) applies as the general evidentiary statute "
+                "for matters/proceedings instituted on or after 1 July 2024."
+            )
+        else:
+            applicable_regime = "LEGAL_REGIME_REQUIRES_REVIEW"
+            regime_desc = (
+                "LEGAL_REGIME_REQUIRES_REVIEW: Under Section 170(2) BSA 2023, Section 90 IEA applies if an application, "
+                "inquiry, proceeding, or appeal was pending immediately before 1 July 2024; otherwise Section 92 BSA applies. "
+                "The applicable regime cannot be determined from instrument execution date alone without proceeding facts."
+            )
 
         if not transactions:
             findings.append(
@@ -109,6 +166,8 @@ class LineageGapDetector:
                         "search_window_years": search_window_years,
                         "window_start": str(window_start_date),
                         "window_end": str(reference_date),
+                        "institutional_search_metadata": guideline_meta,
+                        "evidentiary_regime": applicable_regime,
                     },
                     recommendation="Procure certified copies of registered deeds and SRO Encumbrance Certificates.",
                 )
@@ -122,11 +181,6 @@ class LineageGapDetector:
                 earliest_tx.transaction_date - window_start_date
             ).days // 365
             if uncovered_years > 0:
-                applicable_regime = (
-                    "Section 92 BSA (Bharatiya Sakshya Adhiniyam, 2023)"
-                    if earliest_tx.transaction_date >= self.BSA_TRANSITIONAL_CUTOFF
-                    else "Section 90 IEA (Indian Evidence Act, 1872, preserved under BSA Section 170 savings)"
-                )
                 findings.append(
                     GapFinding(
                         gap_type="GAP_IN_EXAMINED_CHAIN",
@@ -136,10 +190,13 @@ class LineageGapDetector:
                             f"The earliest examined transaction is dated {earliest_tx.transaction_date}, "
                             f"leaving {uncovered_years} years uncovered within the requested "
                             f"{search_window_years}-year examination window ({window_start_date.year}–{reference_date.year}). "
-                            f"The {search_window_years}-year window reflects standard institutional conveyancing practice rather than "
-                            f"a universal statutory title-search requirement. Under Section 90 IEA / Section 92 BSA (applicable regime: {applicable_regime}), "
-                            f"a rebuttable evidentiary presumption of proper custody, execution, and attestation applies to documents 30 years old "
-                            f"produced from proper custody; this is a judicial evidentiary rule of proof, not a mandatory conveyancing search period."
+                            f"The {search_window_years}-year window reflects an institutional conveyancing practice "
+                            f"({guideline_meta['guideline_source']}) rather than a universal statutory title-search requirement. "
+                            f"Institutional guidelines are voluntary risk-management standards and do not constitute universal statutory mandates. "
+                            f"Evidentiary context: Under Section 90 IEA / Section 92 BSA (regime determination: {applicable_regime}), "
+                            f"a rebuttable presumption of proper custody, execution, and attestation applies to documents 30 years old. "
+                            f"{regime_desc} "
+                            f"Note: This is a judicial rule of proof, not a statutory conveyancing search mandate."
                         ),
                         evidence_context={
                             "earliest_transaction_date": str(earliest_tx.transaction_date),
@@ -149,8 +206,23 @@ class LineageGapDetector:
                                 earliest_tx.legal_instrument, "document_number", None
                             ),
                             "search_window_basis": "INSTITUTIONAL_CONVEYANCING_PRACTICE",
+                            "institutional_search_metadata": guideline_meta,
                             "applicable_evidence_statute": applicable_regime,
-                            "statutory_rule_distinction": "Evidentiary presumption of custody/execution, not mandatory search mandate",
+                            "evidentiary_regime": applicable_regime,
+                            "evidentiary_regime_status": (
+                                "CONFIRMED"
+                                if applicable_regime != "LEGAL_REGIME_REQUIRES_REVIEW"
+                                else "REQUIRES_REVIEW"
+                            ),
+                            "evidentiary_statute_context": regime_desc,
+                            "statutory_rule_distinction": (
+                                "Section 92 BSA / former Section 90 IEA establishes an evidentiary presumption of proof "
+                                "for documents 30 years old produced from proper custody; it does not mandate a 30-year search window."
+                            ),
+                            "transitional_provisions_note": (
+                                "Under Section 170(2) of BSA 2023, pending proceedings immediately before 1 July 2024 continue under IEA 1872; "
+                                "subsequent matters are governed by BSA 2023. Document execution date alone does not determine the regime."
+                            ),
                         },
                         recommendation=(
                             f"Investigate prior title root instruments preceding {earliest_tx.transaction_date} "
