@@ -67,7 +67,7 @@ from app.repositories.property_repo import PropertyRepository
 from app.repositories.user_repo import UserRepository
 from app.services.lineage_engine import LineageRelationshipEngine
 from app.services.lineage_gap_detector import LineageGapDetector
-from app.services.lineage_graph import LineageGraphBuilder
+from app.services.lineage_graph import CandidateCurrentHolder, LineageGraph, LineageGraphBuilder, PresumptiveCurrentOwner
 from app.services.lineage_service import LineageService
 
 
@@ -1225,3 +1225,320 @@ class TestLineageAPI:
         assert response.status_code == 200
         data = response.json()
         assert isinstance(data, list)
+
+
+# ==============================================================================
+# 6. Phase 4.1 Legal & Analytical Integrity Audit Tests
+# ==============================================================================
+
+
+class TestPhase41LegalAndAnalyticalIntegrity:
+    """
+    Focused verification tests for Phase 4.1 audit:
+    1. 30-year rule distinction & BSA 2023 transitional law.
+    2. Article 65 Limitation Act adverse possession accrual.
+    3. Configurable extent discrepancy threshold & potential causes.
+    4. Candidate interest semantics & statutory non-certification disclaimers.
+    5. Graph integrity: rejected edges exclusion & partial transfer retention.
+    6. API response disclaimer and parameter consistency.
+    """
+
+    def test_30_year_evidentiary_presumption_and_transitional_regimes(self):
+        """
+        Verify:
+        - Section 90 IEA applies to instruments pre-July 1, 2024 (under BSA Sec 170 savings).
+        - Section 92 BSA applies to instruments on/after July 1, 2024.
+        - Search window is explicitly labeled as institutional practice, NOT statutory mandate.
+        """
+        detector = LineageGapDetector()
+
+        # Case A: Earliest transaction is dated 2015 (pre-BSA transitional cutoff)
+        tx_pre_bsa = DummyTx(tx_date=datetime.date(2015, 1, 1))
+        findings_pre = detector.evaluate_search_window(
+            transactions=[tx_pre_bsa],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+        )
+        gap_pre = next(f for f in findings_pre if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert gap_pre.evidence_context["search_window_basis"] == "INSTITUTIONAL_CONVEYANCING_PRACTICE"
+        assert "Section 170 savings" in gap_pre.evidence_context["applicable_evidence_statute"]
+        assert "not mandatory search mandate" in gap_pre.evidence_context["statutory_rule_distinction"]
+
+        # Case B: Earliest transaction is dated post-July 1, 2024
+        tx_post_bsa = DummyTx(tx_date=datetime.date(2024, 8, 1))
+        findings_post = detector.evaluate_search_window(
+            transactions=[tx_post_bsa],
+            search_window_years=5,
+            reference_date=datetime.date(2026, 8, 1),
+        )
+        gap_post = next(f for f in findings_post if f.gap_type == "GAP_IN_EXAMINED_CHAIN")
+        assert "Section 92 BSA" in gap_post.evidence_context["applicable_evidence_statute"]
+
+    def test_article_65_adverse_possession_distinction(self):
+        """
+        Verify:
+        - Gaps > 12 years are NOT treated as proof of adverse possession.
+        - Limitation clock requires proof that possession became adverse.
+        - Title remains valid until adverse possession is proven in court.
+        """
+        detector = LineageGapDetector()
+        tx1 = DummyTx(tx_date=datetime.date(1990, 1, 1), doc_num="100/1990")
+        tx2 = DummyTx(tx_date=datetime.date(2010, 1, 1), doc_num="200/2010")  # 20-year gap
+
+        findings = detector.evaluate_search_window(
+            transactions=[tx1, tx2],
+            search_window_years=30,
+            reference_date=datetime.date(2025, 1, 1),
+        )
+        interval_finding = next(f for f in findings if "Substantial Temporal Interval" in f.title)
+        assert interval_finding.evidence_context["adverse_possession_established"] is False
+        assert "limitation commences ONLY when the possession of the defendant becomes adverse" in interval_finding.description
+        assert "does NOT prove adverse possession or invalidate legal title" in interval_finding.description
+
+    def test_extent_discrepancy_configurable_and_potential_causes(self):
+        """
+        Verify:
+        - Extent threshold is configurable (e.g. 5% vs 10%).
+        - 8% increase is flagged under 5% threshold, but ignored under 10% threshold.
+        - Results are labeled as potential discrepancies with potential causes context.
+        """
+        tx1 = DummyTx(tx_date=datetime.date(2000, 1, 1), doc_num="1/2000", extent_sq_m=Decimal("1000.00"))
+        tx2 = DummyTx(tx_date=datetime.date(2010, 1, 1), doc_num="2/2010", extent_sq_m=Decimal("1080.00"))  # +8%
+
+        detector_default = LineageGapDetector(extent_threshold_percent=Decimal("5.0"))
+        findings_5 = detector_default.detect_extent_inflation([tx1, tx2])
+        assert len(findings_5) == 1
+        assert "Potential Land Extent Discrepancy" in findings_5[0].title
+        assert findings_5[0].evidence_context["threshold_percent"] == 5.0
+        assert "UNIT_CONVERSION_VARIANCE" in findings_5[0].evidence_context["potential_causes"]
+        assert "GOVERNMENT_RESURVEY_CORRECTION" in findings_5[0].evidence_context["potential_causes"]
+
+        # With 10% threshold: 8% variance should NOT trigger a finding
+        findings_10 = detector_default.detect_extent_inflation([tx1, tx2], threshold_percent=Decimal("10.0"))
+        assert len(findings_10) == 0
+
+    def test_presumptive_owner_candidate_semantics_and_disclaimer(self):
+        """
+        Verify:
+        - Candidate interests cannot be represented as legally established owners.
+        - PresumptiveCurrentOwner contains candidate fields and statutory disclaimers.
+        - LineageGraph contains prominent non-certification disclaimer and coverage notes.
+        """
+        p = InstrumentParty(
+            id=uuid.uuid4(),
+            legal_instrument_id=uuid.uuid4(),
+            full_name="Candidate A",
+            party_role="VENDEE",
+            share_fraction=Decimal("1.0"),
+        )
+        owner = PresumptiveCurrentOwner(
+            party_id=p.id,
+            party_name=p.full_name,
+            share=1.0,
+            basis_transaction="Sale Deed",
+            branch_id="MAIN",
+        )
+        assert isinstance(owner, CandidateCurrentHolder)
+        assert owner.is_disputed is False
+        assert owner.evidence_status == "PROPOSED"
+        assert "does not constitute a legal certification" in owner.statutory_disclaimer
+
+        graph = LineageGraph(
+            property_id=uuid.uuid4(),
+            search_window_years=30,
+            parties=[],
+            relationships=[],
+            presumptive_current_owners=[owner],
+            branches=["MAIN"],
+        )
+        assert "IMPORTANT STATUTORY NOTICE" in graph.disclaimer
+        assert "presumptive deed-registration system" in graph.disclaimer
+        assert "independent" in graph.evidence_coverage_notes.lower()
+
+    def test_rejected_edges_never_contribute_to_candidate_owners(self):
+        """
+        CRITICAL: If relationships exist in the database but all were marked REJECTED,
+        compute_presumptive_owners must return an empty list and MUST NOT fall back
+        to treating the raw transaction claimants as owners!
+        """
+        p_vendor = InstrumentParty(
+            id=uuid.uuid4(),
+            legal_instrument_id=uuid.uuid4(),
+            full_name="Vendor A",
+            party_role="VENDOR",
+            share_fraction=Decimal("1.0"),
+        )
+        p_vendee = InstrumentParty(
+            id=uuid.uuid4(),
+            legal_instrument_id=uuid.uuid4(),
+            full_name="Discredited Vendee B",
+            party_role="VENDEE",
+            share_fraction=Decimal("1.0"),
+        )
+        tx = DummyTx(
+            tx_date=datetime.date(2010, 1, 1),
+            doc_num="REJECTED-DEED",
+            claimants=[str(p_vendee.id)],
+        )
+
+        # Relationship was rejected by an officer due to forged signature
+        rel_rejected = LineageRelationship(
+            id=uuid.uuid4(),
+            property_id=uuid.uuid4(),
+            source_party_id=p_vendor.id,
+            target_party_id=p_vendee.id,
+            transaction_id=tx.id,
+            relationship_type="TITLE_TRANSFER",
+            hypothesis_status="REJECTED",  # REJECTED!
+            interpretation_branch_id="MAIN",
+        )
+
+        builder = LineageGraphBuilder()
+        owners = builder.compute_presumptive_owners(
+            edges=[rel_rejected],
+            parties=[p_vendor, p_vendee],
+            transactions=[tx],
+        )
+        # MUST BE EMPTY! Rejected deed cannot yield candidate owners!
+        assert owners == []
+
+    def test_partial_transfer_co_ownership_retained(self):
+        """
+        Co-ownership & Partial Transfer:
+        A conveys 0.40 share to B.
+        A retains 0.60 share.
+        Both A and B must be identified as candidate interest holders!
+        """
+        p_a = InstrumentParty(
+            id=uuid.uuid4(),
+            legal_instrument_id=uuid.uuid4(),
+            full_name="Original Owner A",
+            party_role="VENDOR",
+            share_fraction=Decimal("1.0"),
+        )
+        p_b = InstrumentParty(
+            id=uuid.uuid4(),
+            legal_instrument_id=uuid.uuid4(),
+            full_name="Purchaser B",
+            party_role="VENDEE",
+            share_fraction=Decimal("0.40"),
+        )
+
+        tx = DummyTx(
+            tx_date=datetime.date(2010, 1, 1),
+            doc_num="PARTIAL-SALE-01",
+            share=Decimal("0.40"),
+        )
+
+        rel = LineageRelationship(
+            id=uuid.uuid4(),
+            property_id=uuid.uuid4(),
+            source_party_id=p_a.id,
+            target_party_id=p_b.id,
+            transaction_id=tx.id,
+            relationship_type="TITLE_TRANSFER",
+            hypothesis_status="ACCEPTED",
+            interpretation_branch_id="MAIN",
+        )
+
+        builder = LineageGraphBuilder()
+        owners = builder.compute_presumptive_owners(
+            edges=[rel],
+            parties=[p_a, p_b],
+            transactions=[tx],
+        )
+
+        assert len(owners) == 2
+        owner_map = {o.party_name: o.share for o in owners}
+        assert owner_map["Original Owner A"] == 0.60
+        assert owner_map["Purchaser B"] == 0.40
+
+    def test_disputed_edge_marks_candidate_interest_disputed(self):
+        """
+        Competing/Disputed Deeds:
+        Edge with status DISPUTED or on BRANCH_B flags candidate owner as is_disputed=True.
+        """
+        p_src = InstrumentParty(
+            id=uuid.uuid4(),
+            legal_instrument_id=uuid.uuid4(),
+            full_name="Disputed Vendor",
+            party_role="VENDOR",
+            share_fraction=Decimal("1.0"),
+        )
+        p_tgt = InstrumentParty(
+            id=uuid.uuid4(),
+            legal_instrument_id=uuid.uuid4(),
+            full_name="Disputed Claimant",
+            party_role="VENDEE",
+            share_fraction=Decimal("1.0"),
+        )
+
+        tx = DummyTx(tx_date=datetime.date(2015, 1, 1), doc_num="DISPUTED-01")
+
+        rel = LineageRelationship(
+            id=uuid.uuid4(),
+            property_id=uuid.uuid4(),
+            source_party_id=p_src.id,
+            target_party_id=p_tgt.id,
+            transaction_id=tx.id,
+            relationship_type="COMPETING_CLAIM",
+            hypothesis_status="DISPUTED",
+            interpretation_branch_id="BRANCH_B",
+        )
+
+        builder = LineageGraphBuilder()
+        owners = builder.compute_presumptive_owners(
+            edges=[rel],
+            parties=[p_src, p_tgt],
+            transactions=[tx],
+            branch_id="BRANCH_B",
+        )
+
+        assert len(owners) == 1
+        assert owners[0].is_disputed is True
+        assert owners[0].confidence == 0.70
+        assert owners[0].evidence_status == "DISPUTED"
+
+    @pytest.mark.asyncio
+    async def test_api_disclaimers_and_configurable_extent_threshold(self, lineage_api_env):
+        """
+        API Consistency:
+        - POST /synthesize returns disclaimer.
+        - GET /lineage/{id} returns disclaimer and evidence_coverage_notes.
+        - GET /lineage/{id}/gaps supports configurable extent_discrepancy_threshold.
+        """
+        env = lineage_api_env
+        prop = env["property"]
+
+        # 1. Synthesize with custom threshold
+        syn_resp = await env["client"].post(
+            f"/api/v1/lineage/{prop.id}/synthesize",
+            params={"search_window_years": 30, "extent_discrepancy_threshold": 10.0},
+            headers=_auth_token(env["officer"]),
+        )
+        assert syn_resp.status_code == 200
+        syn_data = syn_resp.json()
+        assert "disclaimer" in syn_data
+        assert "does not certify legal title" in syn_data["disclaimer"].lower()
+
+        # 2. Graph view returns statutory disclaimers
+        graph_resp = await env["client"].get(
+            f"/api/v1/lineage/{prop.id}",
+            headers=_auth_token(env["viewer"]),
+        )
+        assert graph_resp.status_code == 200
+        graph_data = graph_resp.json()
+        assert "disclaimer" in graph_data
+        assert "IMPORTANT STATUTORY NOTICE" in graph_data["disclaimer"]
+        assert "evidence_coverage_notes" in graph_data
+        for o in graph_data["presumptive_current_owners"]:
+            assert "statutory_disclaimer" in o
+
+        # 3. Gaps endpoint supports custom extent threshold
+        gaps_resp = await env["client"].get(
+            f"/api/v1/lineage/{prop.id}/gaps",
+            params={"search_window_years": 30, "extent_discrepancy_threshold": 8.5},
+            headers=_auth_token(env["viewer"]),
+        )
+        assert gaps_resp.status_code == 200
+        assert isinstance(gaps_resp.json(), list)

@@ -16,6 +16,7 @@ References:
 """
 
 import uuid
+from decimal import Decimal
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, Query, status
@@ -84,6 +85,7 @@ def _make_lineage_service(db: AsyncSession) -> LineageService:
 async def synthesize_lineage(
     property_id: uuid.UUID,
     search_window_years: int = Query(30, ge=1, le=100, description="Evaluation search window in years"),
+    extent_discrepancy_threshold: float = Query(5.0, ge=0.1, le=100.0, description="Area discrepancy threshold percentage (defaults to 5.0%)"),
     current_user=Depends(
         require_role("REVIEWER", "OFFICER", "SUPERVISOR", "ADMIN")
     ),
@@ -94,6 +96,7 @@ async def synthesize_lineage(
     result = await service.synthesize_lineage(
         property_id=property_id,
         search_window_years=search_window_years,
+        extent_discrepancy_threshold=Decimal(str(extent_discrepancy_threshold)),
     )
     return LineageSynthesizeResponse(
         property_id=result.property_id,
@@ -179,12 +182,20 @@ async def get_lineage_graph(
                 basis_transaction=o.basis_transaction,
                 branch_id=o.branch_id,
                 confidence=o.confidence,
+                is_disputed=getattr(o, "is_disputed", False),
+                evidence_status=getattr(o, "evidence_status", "PROPOSED"),
+                statutory_disclaimer=getattr(
+                    o,
+                    "statutory_disclaimer",
+                    "Candidate interest derived solely from examined records; does not constitute legal title.",
+                ),
             )
             for o in graph.presumptive_current_owners
         ],
         branches=graph.branches,
         has_cycles=graph.has_cycles,
         disclaimer=graph.disclaimer,
+        evidence_coverage_notes=getattr(graph, "evidence_coverage_notes", ""),
     )
 
 
@@ -235,6 +246,7 @@ async def adjudicate_relationship(
 async def get_property_gap_findings(
     property_id: uuid.UUID,
     search_window_years: int = Query(30, ge=1, le=100, description="Search window duration"),
+    extent_discrepancy_threshold: float = Query(5.0, ge=0.1, le=100.0, description="Area discrepancy threshold percentage (defaults to 5.0%)"),
     _current_user=Depends(
         require_role("VIEWER", "REVIEWER", "OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN", "AUDITOR")
     ),
@@ -245,6 +257,7 @@ async def get_property_gap_findings(
     findings = await service.get_gap_findings(
         property_id=property_id,
         search_window_years=search_window_years,
+        extent_discrepancy_threshold=Decimal(str(extent_discrepancy_threshold)),
     )
     return [
         {

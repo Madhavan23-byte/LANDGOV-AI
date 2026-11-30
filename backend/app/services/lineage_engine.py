@@ -85,6 +85,7 @@ class LineageRelationshipEngine:
         property_id: uuid.UUID,
         search_window_years: int = 30,
         reference_date: Optional[datetime.date] = None,
+        extent_discrepancy_threshold: Optional[Decimal] = None,
     ) -> LineageSynthesizeResult:
         """
         Synthesize candidate lineage relationships and evaluate title gaps for a property.
@@ -336,6 +337,7 @@ class LineageRelationshipEngine:
         )
         extent_findings = self._gap_detector.detect_extent_inflation(
             transactions=transactions,
+            threshold_percent=extent_discrepancy_threshold,
         )
         cycle_findings = self._gap_detector.detect_cycles_and_competing(
             relationships=all_rels,

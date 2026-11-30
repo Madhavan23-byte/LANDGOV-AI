@@ -47,17 +47,27 @@ class GapFinding:
 class LineageGapDetector:
     """
     Analyzes recorded transactions and lineage relationships to detect gaps,
-    chronological conflicts, share over-alienation, extent inflation, and cycles.
+    chronological conflicts, share over-alienation, extent discrepancies, and cycles.
     """
 
-    # Area discrepancy threshold (5% margin for survey variations before flagging inflation)
-    EXTENT_INFLATION_THRESHOLD_PERCENT = Decimal("5.0")
+    # Area discrepancy threshold (configurable, defaults to 5.0% margin)
+    DEFAULT_EXTENT_DISCREPANCY_THRESHOLD_PERCENT = Decimal("5.0")
+    EXTENT_INFLATION_THRESHOLD_PERCENT = DEFAULT_EXTENT_DISCREPANCY_THRESHOLD_PERCENT
 
     # Statutory reference horizon under Limitation Act 1963 Art 65
     LIMITATION_YEARS_ARTICLE_65 = 12
 
     # Ancient document presumption under IEA Sec 90 / BSA Sec 92
     ANCIENT_DOCUMENT_YEARS = 30
+
+    # Bharatiya Sakshya Adhiniyam, 2023 transitional cutoff date (Section 170 savings)
+    BSA_TRANSITIONAL_CUTOFF = datetime.date(2024, 7, 1)
+
+    def __init__(
+        self,
+        extent_threshold_percent: Decimal = DEFAULT_EXTENT_DISCREPANCY_THRESHOLD_PERCENT,
+    ) -> None:
+        self.extent_threshold_percent = Decimal(str(extent_threshold_percent))
 
     def evaluate_search_window(
         self,
@@ -112,6 +122,11 @@ class LineageGapDetector:
                 earliest_tx.transaction_date - window_start_date
             ).days // 365
             if uncovered_years > 0:
+                applicable_regime = (
+                    "Section 92 BSA (Bharatiya Sakshya Adhiniyam, 2023)"
+                    if earliest_tx.transaction_date >= self.BSA_TRANSITIONAL_CUTOFF
+                    else "Section 90 IEA (Indian Evidence Act, 1872, preserved under BSA Section 170 savings)"
+                )
                 findings.append(
                     GapFinding(
                         gap_type="GAP_IN_EXAMINED_CHAIN",
@@ -120,9 +135,11 @@ class LineageGapDetector:
                         description=(
                             f"The earliest examined transaction is dated {earliest_tx.transaction_date}, "
                             f"leaving {uncovered_years} years uncovered within the requested "
-                            f"{search_window_years}-year search window ({window_start_date.year}–{reference_date.year}). "
-                            f"Under Section 90 IEA / Section 92 BSA, documentary presumption applies to documents "
-                            f"30 years old produced from proper custody."
+                            f"{search_window_years}-year examination window ({window_start_date.year}–{reference_date.year}). "
+                            f"The {search_window_years}-year window reflects standard institutional conveyancing practice rather than "
+                            f"a universal statutory title-search requirement. Under Section 90 IEA / Section 92 BSA (applicable regime: {applicable_regime}), "
+                            f"a rebuttable evidentiary presumption of proper custody, execution, and attestation applies to documents 30 years old "
+                            f"produced from proper custody; this is a judicial evidentiary rule of proof, not a mandatory conveyancing search period."
                         ),
                         evidence_context={
                             "earliest_transaction_date": str(earliest_tx.transaction_date),
@@ -131,10 +148,13 @@ class LineageGapDetector:
                             "earliest_document_number": getattr(
                                 earliest_tx.legal_instrument, "document_number", None
                             ),
+                            "search_window_basis": "INSTITUTIONAL_CONVEYANCING_PRACTICE",
+                            "applicable_evidence_statute": applicable_regime,
+                            "statutory_rule_distinction": "Evidentiary presumption of custody/execution, not mandatory search mandate",
                         },
                         recommendation=(
                             f"Investigate prior title root instruments preceding {earliest_tx.transaction_date} "
-                            f"to establish an unbroken 30-year chain of title."
+                            f"if required by institutional lending or customary title standards to establish an unbroken chain of title."
                         ),
                     )
                 )
@@ -152,17 +172,28 @@ class LineageGapDetector:
                         severity="MEDIUM",
                         title=f"Substantial Temporal Interval ({gap_years} Years)",
                         description=(
-                            f"An interval of {gap_years} years exists between transaction on "
+                            f"An interval of {gap_years} years exists between recorded transactions on "
                             f"{t1.transaction_date} (Doc: {getattr(t1.legal_instrument, 'document_number', 'N/A')}) "
-                            f"and transaction on {t2.transaction_date} (Doc: {getattr(t2.legal_instrument, 'document_number', 'N/A')}). "
-                            f"This exceeds the 12-year statutory limitation period under Article 65 Limitation Act 1963."
+                            f"and {t2.transaction_date} (Doc: {getattr(t2.legal_instrument, 'document_number', 'N/A')}). "
+                            f"While Article 65 Limitation Act 1963 provides a 12-year limitation period for a suit for possession "
+                            f"based on title, limitation commences ONLY when the possession of the defendant becomes adverse to the plaintiff. "
+                            f"Elapsed time between registered instruments alone does NOT prove adverse possession or invalidate legal title."
                         ),
                         evidence_context={
                             "prior_transaction_date": str(t1.transaction_date),
                             "subsequent_transaction_date": str(t2.transaction_date),
                             "gap_years": gap_years,
+                            "legal_basis": "Limitation Act 1963 Schedule Article 65",
+                            "legal_qualification": (
+                                "Limitation clock begins only when defendant possession becomes adverse with animus possidendi; "
+                                "lapse of time alone between deeds does not establish adverse possession or destroy title."
+                            ),
+                            "adverse_possession_established": False,
                         },
-                        recommendation="Verify revenue patta continuity, tax receipts, and Encumbrance Certificates to confirm continuous possession.",
+                        recommendation=(
+                            "Verify intermediate revenue records (Patta / Khatauni / RTC continuity), property tax receipts, "
+                            "and municipal entries to confirm uninterrupted possession and negate third-party adverse possession claims."
+                        ),
                     )
                 )
 
@@ -388,16 +419,19 @@ class LineageGapDetector:
     def detect_extent_inflation(
         self,
         transactions: List[Any],
+        threshold_percent: Optional[Decimal] = None,
     ) -> List[GapFinding]:
         """
         Detect whether a subsequent conveyance states a larger land extent than the prior root deed.
 
         Args:
             transactions: List of RecordedTransaction entities sorted chronologically.
+            threshold_percent: Configurable discrepancy threshold percentage (defaults to configured threshold, standard 5.0%).
 
         Returns:
-            List of GapFinding objects for extent inflation.
+            List of GapFinding objects for potential extent discrepancies.
         """
+        threshold = threshold_percent if threshold_percent is not None else self.extent_threshold_percent
         findings: List[GapFinding] = []
         ownership_transfer_types = {
             "CONVEYANCE_SALE",
@@ -434,26 +468,41 @@ class LineageGapDetector:
                 prev_date, prev_doc, prev_extent = prior_extents[-1]
                 if prev_extent > Decimal("0"):
                     diff_percent = ((total_sq_meters - prev_extent) / prev_extent) * Decimal("100")
-                    if diff_percent > self.EXTENT_INFLATION_THRESHOLD_PERCENT:
+                    if diff_percent > threshold:
+                        severity = "HIGH" if diff_percent > Decimal("15.0") else "MEDIUM"
                         findings.append(
                             GapFinding(
                                 gap_type="LAND_EXTENT_INFLATION",
-                                severity="HIGH",
-                                title="Land Extent Discrepancy / Inflation",
+                                severity=severity,
+                                title=f"Potential Land Extent Discrepancy (+{diff_percent:.1f}%)",
                                 description=(
-                                    f"Deed on {tx.transaction_date} (Doc: {doc_num}) conveys {total_sq_meters:.2f} sq.m, "
-                                    f"which is {diff_percent:.1f}% larger than the prior acquisition deed on {prev_date} "
-                                    f"(Doc: {prev_doc}) stating {prev_extent:.2f} sq.m. "
-                                    f"Extent inflation without recorded amalgamation or resurvey rectification poses title risk."
+                                    f"Conveyance on {tx.transaction_date} (Doc: {doc_num}) recites an extent of {total_sq_meters:.2f} sq.m, "
+                                    f"reflecting a potential discrepancy of +{diff_percent:.1f}% over the prior recorded extent of {prev_extent:.2f} sq.m "
+                                    f"in deed dated {prev_date} (Doc: {prev_doc}). "
+                                    f"Extent variations across historical deeds may arise from unit conversions, customary rounding, "
+                                    f"resurvey/FMB corrections, or unrecorded parcel amalgamations/subdivisions and require spatial/revenue "
+                                    f"verification rather than indicating an automatic title defect."
                                 ),
                                 evidence_context={
                                     "current_doc": doc_num,
                                     "current_extent_sq_m": float(total_sq_meters),
                                     "prior_doc": prev_doc,
                                     "prior_extent_sq_m": float(prev_extent),
+                                    "discrepancy_percent": float(diff_percent),
                                     "inflation_percent": float(diff_percent),
+                                    "threshold_percent": float(threshold),
+                                    "potential_causes": [
+                                        "UNIT_CONVERSION_VARIANCE",
+                                        "CUSTOMARY_ROUNDING",
+                                        "GOVERNMENT_RESURVEY_CORRECTION",
+                                        "UNRECORDED_SUBDIVISION_OR_AMALGAMATION",
+                                    ],
+                                    "analytical_note": "Requires boundary verification and cadastral comparison before concluding title risk",
                                 },
-                                recommendation="Inspect FMB survey sketch, resurvey registers, and boundary descriptions to reconcile discrepancy.",
+                                recommendation=(
+                                    "Inspect cadastral survey records (FMB / Tippan / Bhu-Naksha), resurvey revision registers, "
+                                    "and boundary descriptions (four boundaries) to reconcile extent."
+                                ),
                             )
                         )
 

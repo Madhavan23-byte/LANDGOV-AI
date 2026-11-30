@@ -14,6 +14,7 @@ References:
 
 import datetime
 import uuid
+from decimal import Decimal
 from typing import List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -61,6 +62,7 @@ class LineageService:
         property_id: uuid.UUID,
         search_window_years: int = 30,
         reference_date: Optional[datetime.date] = None,
+        extent_discrepancy_threshold: Optional[Decimal] = None,
     ) -> LineageSynthesizeResult:
         """
         Synthesize candidate lineage relationships for a property parcel.
@@ -69,6 +71,7 @@ class LineageService:
             property_id: Cadastral land parcel UUID.
             search_window_years: Historical evaluation window in years (default: 30).
             reference_date: Cutoff date for evaluation.
+            extent_discrepancy_threshold: Configurable percentage threshold for area discrepancies.
 
         Returns:
             LineageSynthesizeResult with newly created candidate edges and detected gaps.
@@ -84,6 +87,7 @@ class LineageService:
             property_id=property_id,
             search_window_years=search_window_years,
             reference_date=reference_date,
+            extent_discrepancy_threshold=extent_discrepancy_threshold,
         )
 
     async def get_lineage_graph(
@@ -191,6 +195,7 @@ class LineageService:
         property_id: uuid.UUID,
         search_window_years: int = 30,
         reference_date: Optional[datetime.date] = None,
+        extent_discrepancy_threshold: Optional[Decimal] = None,
     ) -> List[GapFinding]:
         """
         Evaluate and return all title gap findings for a property.
@@ -199,6 +204,7 @@ class LineageService:
             property_id: Cadastral land parcel UUID.
             search_window_years: Investigation search window in years (default: 30).
             reference_date: Cutoff date.
+            extent_discrepancy_threshold: Configurable percentage threshold for area discrepancies.
 
         Returns:
             List of GapFinding objects.
@@ -235,6 +241,7 @@ class LineageService:
         )
         extent_findings = self._gap_detector.detect_extent_inflation(
             transactions=transactions,
+            threshold_percent=extent_discrepancy_threshold,
         )
         cycle_findings = self._gap_detector.detect_cycles_and_competing(
             relationships=relationships,

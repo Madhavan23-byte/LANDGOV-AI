@@ -28,6 +28,9 @@ class LineageSynthesizeResponse(BaseModel):
     branches: List[str] = Field(default_factory=lambda: ["MAIN"])
     cycles_detected: bool = False
     undocumented_gaps: List[Dict[str, Any]] = Field(default_factory=list)
+    disclaimer: str = Field(
+        default="Antigravity LandGov AI is a document review and decision-support tool. It does not certify legal title."
+    )
 
 
 class LineagePartyNodeResponse(BaseModel):
@@ -76,7 +79,7 @@ class LineageRelationshipResponse(BaseModel):
 
 
 class PresumptiveOwnerResponse(BaseModel):
-    """Presumptive title holder derived from terminal nodes of the lineage graph."""
+    """Candidate/presumptive title interest holder derived from lineage analysis (not legal title)."""
 
     party_id: Optional[uuid.UUID] = None
     party_name: str
@@ -84,6 +87,16 @@ class PresumptiveOwnerResponse(BaseModel):
     basis_transaction: str
     branch_id: str = "MAIN"
     confidence: float = 1.0
+    is_disputed: bool = False
+    evidence_status: str = "PROPOSED"
+    statutory_disclaimer: str = (
+        "Candidate interest derived solely from examined records; "
+        "does not constitute a legal certification or judicial guarantee of title."
+    )
+
+
+# Alias for candidate semantics
+CandidateInterestResponse = PresumptiveOwnerResponse
 
 
 class LineageGraphResponse(BaseModel):
@@ -97,9 +110,16 @@ class LineageGraphResponse(BaseModel):
     branches: List[str] = Field(default_factory=lambda: ["MAIN"])
     has_cycles: bool = False
     disclaimer: str = (
-        "Presumptive ownership and lineage relationships are analytical findings based "
-        "solely on examined documents. They do not constitute a legal certification or "
-        "judicial guarantee of title."
+        "IMPORTANT STATUTORY NOTICE: Antigravity LandGov AI is a document review and decision-support tool. "
+        "Candidate ownership interests and lineage relationships are analytical findings based solely on examined "
+        "documentary records. Under the Registration Act, 1908 and established Indian jurisprudence, India maintains "
+        "a presumptive deed-registration system rather than a guaranteed Torrens title system. This output does not "
+        "constitute a legal certification, judicial declaration, guarantee of ownership, or title insurance."
+    )
+    evidence_coverage_notes: str = (
+        "Analysis reflects only digitized instruments and recorded transactions provided for examination. "
+        "Physical title deed custody, revenue mutation actuals, unrecorded equitable mortgages, and local court lis pendens "
+        "must be independently verified by an enrolled advocate."
     )
 
 

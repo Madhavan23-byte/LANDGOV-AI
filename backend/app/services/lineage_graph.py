@@ -58,7 +58,7 @@ class LineageEdge:
 
 @dataclass
 class PresumptiveCurrentOwner:
-    """Presumptive title holder derived from the terminal nodes of the lineage graph."""
+    """Candidate/presumptive title interest holder derived from lineage analysis (not legal title)."""
 
     party_id: Optional[uuid.UUID]
     party_name: str
@@ -66,6 +66,16 @@ class PresumptiveCurrentOwner:
     basis_transaction: str
     branch_id: str
     confidence: float = 1.0
+    is_disputed: bool = False
+    evidence_status: str = "PROPOSED"
+    statutory_disclaimer: str = (
+        "Candidate interest derived solely from examined records; "
+        "does not constitute a legal certification or judicial guarantee of title."
+    )
+
+
+# Alias for explicit candidate semantics
+CandidateCurrentHolder = PresumptiveCurrentOwner
 
 
 @dataclass
@@ -80,9 +90,16 @@ class LineageGraph:
     branches: List[str]
     has_cycles: bool = False
     disclaimer: str = (
-        "Presumptive ownership and lineage relationships are analytical findings based "
-        "solely on examined documents. They do not constitute a legal certification or "
-        "judicial guarantee of title."
+        "IMPORTANT STATUTORY NOTICE: Antigravity LandGov AI is a document review and decision-support tool. "
+        "Candidate ownership interests and lineage relationships are analytical findings based solely on examined "
+        "documentary records. Under the Registration Act, 1908 and established Indian jurisprudence, India maintains "
+        "a presumptive deed-registration system rather than a guaranteed Torrens title system. This output does not "
+        "constitute a legal certification, judicial declaration, guarantee of ownership, or title insurance."
+    )
+    evidence_coverage_notes: str = (
+        "Analysis reflects only digitized instruments and recorded transactions provided for examination. "
+        "Physical title deed custody, revenue mutation actuals, unrecorded equitable mortgages, and local court lis pendens "
+        "must be independently verified by an enrolled advocate."
     )
 
 
@@ -94,6 +111,7 @@ class LineageGraphBuilder:
         "CO_OWNERSHIP_SHARE",
         "INTESTATE_DEVOLUTION",
         "TESTAMENTARY_DEVISE",
+        "COMPETING_CLAIM",
     }
 
     def build_graph(
@@ -219,6 +237,12 @@ class LineageGraphBuilder:
         party_map = {p.id: p for p in parties}
         tx_map = {str(t.id): t for t in transactions}
 
+        # CRITICAL INTEGRITY CHECK:
+        # If relationships exist, but all are REJECTED, NEVER fall back to raw transaction claimants!
+        # Fallback to latest transaction is strictly reserved for when NO relationship synthesis has ever occurred (edges is empty).
+        if not edges:
+            return self._fallback_latest_transaction_owners(transactions, party_map)
+
         # Filter only ownership-transferring edges that are not rejected
         valid_edges = [
             e for e in edges
@@ -227,8 +251,8 @@ class LineageGraphBuilder:
         ]
 
         if not valid_edges:
-            # Fallback: if no edges exist yet, take claimants of the latest ownership transfer transaction
-            return self._fallback_latest_transaction_owners(transactions, party_map)
+            # All relationships were rejected or non-ownership: no candidate owners!
+            return []
 
         # Group edges by branch
         branches_to_evaluate: Set[str] = set()
@@ -251,19 +275,48 @@ class LineageGraphBuilder:
             if not branch_edges:
                 continue
 
-            # In this branch, find parties who are targets (grantees)
-            grantees: Set[uuid.UUID] = {e.target_party_id for e in branch_edges}
-            # Parties who are sources (grantors who conveyed their interest)
-            grantors: Set[uuid.UUID] = {e.source_party_id for e in branch_edges}
+            sorted_branch_edges = sorted(
+                branch_edges,
+                key=lambda e: (
+                    getattr(tx_map.get(str(e.transaction_id)), "transaction_date", None)
+                    or datetime.date.min
+                ),
+            )
 
             # Sinks are grantees who have not acted as grantors in subsequent conveyances
-            current_holder_ids = grantees - grantors
+            grantees: Set[uuid.UUID] = {e.target_party_id for e in sorted_branch_edges}
+            grantors: Set[uuid.UUID] = {e.source_party_id for e in sorted_branch_edges}
+
+            # Track cumulative conveyed share per grantor to detect partial retentions
+            grantor_conveyed_shares: Dict[uuid.UUID, float] = {}
+            for e in sorted_branch_edges:
+                tx = tx_map.get(str(e.transaction_id))
+                share_val = (
+                    float(getattr(tx, "share_affected", 1.0))
+                    if (tx and getattr(tx, "share_affected", None) is not None)
+                    else 1.0
+                )
+                grantor_conveyed_shares[e.source_party_id] = (
+                    grantor_conveyed_shares.get(e.source_party_id, 0.0) + share_val
+                )
+
+            current_holder_ids = set(grantees - grantors)
+
+            # Check if any grantor retained a partial share (> 0.001 remaining out of initial share)
+            for g_id, conveyed in grantor_conveyed_shares.items():
+                party = party_map.get(g_id)
+                initial_share = (
+                    float(party.share_fraction)
+                    if (party and party.share_fraction is not None)
+                    else 1.0
+                )
+                if initial_share - conveyed > 0.001:
+                    current_holder_ids.add(g_id)
 
             # If all are grantors (e.g. in a cycle A -> B -> A), the latest grantee in time holds title
             if not current_holder_ids:
-                # Find the latest edge chronologically
                 latest_edge = max(
-                    branch_edges,
+                    sorted_branch_edges,
                     key=lambda e: (
                         getattr(tx_map.get(str(e.transaction_id)), "transaction_date", None)
                         or datetime.date.min
@@ -271,16 +324,33 @@ class LineageGraphBuilder:
                 )
                 current_holder_ids = {latest_edge.target_party_id}
 
-            for holder_id in current_holder_ids:
+            for holder_id in sorted(current_holder_ids, key=lambda u: str(u)):
                 party = party_map.get(holder_id)
                 party_name = party.full_name if party else f"Party {holder_id}"
-                share = float(party.share_fraction) if (party and party.share_fraction) else 1.0
 
-                # Find the basis edge that transferred title to this holder
-                basis_edges = [e for e in branch_edges if e.target_party_id == holder_id]
+                # Calculate share: if retained co-owner, use remaining share; else party share
+                if holder_id in grantor_conveyed_shares and holder_id not in grantees:
+                    initial_s = float(party.share_fraction) if (party and party.share_fraction) else 1.0
+                    share = max(0.0, initial_s - grantor_conveyed_shares[holder_id])
+                else:
+                    share = float(party.share_fraction) if (party and party.share_fraction) else 1.0
+
+                # Find the basis edge that transferred title to this holder (or latest conveyance)
+                basis_edges = [e for e in sorted_branch_edges if e.target_party_id == holder_id]
                 basis_desc = "Examined Conveyance Deed"
+                is_disputed = False
+                confidence = 1.0
+
                 if basis_edges:
                     latest_basis_edge = basis_edges[-1]
+                    if (
+                        latest_basis_edge.hypothesis_status in ("DISPUTED", "ALTERNATIVE")
+                        or latest_basis_edge.relationship_type == "COMPETING_CLAIM"
+                        or branch != "MAIN"
+                    ):
+                        is_disputed = True
+                        confidence = 0.70
+
                     basis_tx = tx_map.get(str(latest_basis_edge.transaction_id))
                     if basis_tx:
                         inst = getattr(basis_tx, "legal_instrument", None)
@@ -291,15 +361,24 @@ class LineageGraphBuilder:
                                 f"{inst_type} Doc No. {doc_num} "
                                 f"dated {basis_tx.transaction_date}"
                             )
+                elif holder_id in grantor_conveyed_shares:
+                    # Retained share basis
+                    basis_desc = f"Retained co-ownership share ({share * 100:.1f}%) after partial conveyance"
 
                 owners.append(
                     PresumptiveCurrentOwner(
                         party_id=holder_id,
                         party_name=party_name,
-                        share=share,
+                        share=round(share, 4),
                         basis_transaction=basis_desc,
                         branch_id=branch,
-                        confidence=1.0,
+                        confidence=confidence,
+                        is_disputed=is_disputed,
+                        evidence_status="DISPUTED" if is_disputed else "PROPOSED",
+                        statutory_disclaimer=(
+                            "Candidate interest derived solely from examined records; "
+                            "does not constitute a legal certification or judicial guarantee of title."
+                        ),
                     )
                 )
 
@@ -347,6 +426,12 @@ class LineageGraphBuilder:
                         basis_transaction=basis_desc,
                         branch_id="MAIN",
                         confidence=0.8,
+                        is_disputed=False,
+                        evidence_status="UNSYNTHESIZED_RAW_DEED",
+                        statutory_disclaimer=(
+                            "Preliminary candidate interest derived solely from un-synthesized recorded deed; "
+                            "does not constitute a legal certification or judicial guarantee of title."
+                        ),
                     )
                 )
             except ValueError:

@@ -14,6 +14,7 @@ from app.schemas.module2.instrument import (
     ScheduleResponse,
 )
 from app.schemas.module2.lineage import (
+    CandidateInterestResponse,
     LineageGraphResponse,
     LineagePartyNodeResponse,
     LineageRelationshipResponse,
@@ -58,6 +59,7 @@ __all__ = [
     "LineagePartyNodeResponse",
     "LineageRelationshipResponse",
     "PresumptiveOwnerResponse",
+    "CandidateInterestResponse",
     "LineageGraphResponse",
     "RelationshipAdjudicateRequest",
     "RelationshipAdjudicateResponse",
