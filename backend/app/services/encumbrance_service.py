@@ -124,40 +124,96 @@ class EncumbranceService:
                     status_code=400,
                 )
 
-            # Check if any registered mortgages exist within the Nil EC period
+            # Check if any registered mortgages exist within the Nil EC period or prior undischarged
             for tx in transactions:
-                if (
-                    tx.transaction_type == "MORTGAGE_CREATION"
-                    and payload.search_period_start <= tx.transaction_date <= payload.search_period_end
-                ):
-                    discrepancies.append(
-                        EncumbranceDiscrepancyFinding(
-                            category="CRITICAL_NIL_EC_CONTRADICTION",
-                            severity="CRITICAL",
-                            title="Nil EC Contradicted by Registered Mortgage",
-                            description=(
-                                f"A Form 16 Nil Encumbrance Certificate was issued for period "
-                                f"{payload.search_period_start} to {payload.search_period_end}, "
-                                f"yet registered Mortgage Deed (Doc No: "
-                                f"{getattr(tx.legal_instrument, 'document_number', 'N/A')}) dated "
-                                f"{tx.transaction_date} exists within this search window."
-                            ),
-                            evidence_context={
-                                "ec_document_id": str(payload.ec_source_document_id),
-                                "contradictory_transaction_id": str(tx.id),
-                                "contradictory_document_number": getattr(
-                                    tx.legal_instrument, "document_number", None
-                                ),
-                                "transaction_date": str(tx.transaction_date),
-                                "search_period": f"{payload.search_period_start} to {payload.search_period_end}",
-                            },
-                            recommendation=(
-                                "Immediate manual verification at Sub-Registrar Office required. "
-                                "Check SRO Index II registers for indexation omissions or fraud."
-                            ),
+                if tx.transaction_type == "MORTGAGE_CREATION":
+                    tx_sro = getattr(tx.legal_instrument, "sro_name", "") or ""
+                    doc_num = getattr(tx.legal_instrument, "document_number", "N/A")
+                    if payload.search_period_start <= tx.transaction_date <= payload.search_period_end:
+                        # Verify SRO jurisdiction compatibility
+                        if payload.sro_name and tx_sro and payload.sro_name.strip().upper() != tx_sro.strip().upper():
+                            discrepancies.append(
+                                EncumbranceDiscrepancyFinding(
+                                    category="CROSS_JURISDICTION_UNCOVERED_MORTGAGE",
+                                    severity="HIGH",
+                                    title=f"Cross-Jurisdiction Mortgage Uncovered by Nil EC ({doc_num})",
+                                    description=(
+                                        f"Mortgage Deed (Doc No: {doc_num}) dated {tx.transaction_date} was registered "
+                                        f"at SRO {tx_sro}, which differs from the Form 16 issuing SRO ({payload.sro_name}). "
+                                        f"Form 16 from SRO {payload.sro_name} does not certify search across other SRO jurisdictions."
+                                    ),
+                                    evidence_context={
+                                        "ec_document_id": str(payload.ec_source_document_id),
+                                        "contradictory_transaction_id": str(tx.id),
+                                        "document_number": doc_num,
+                                        "mortgage_sro": tx_sro,
+                                        "ec_sro": payload.sro_name,
+                                        "transaction_date": str(tx.transaction_date),
+                                    },
+                                    recommendation=f"Obtain a certified Form 15 Encumbrance Certificate from SRO {tx_sro}.",
+                                )
+                            )
+                        else:
+                            discrepancies.append(
+                                EncumbranceDiscrepancyFinding(
+                                    category="CRITICAL_NIL_EC_CONTRADICTION",
+                                    severity="CRITICAL",
+                                    title="Nil EC Contradicted by Registered Mortgage",
+                                    description=(
+                                        f"A Form 16 Nil Encumbrance Certificate was issued for period "
+                                        f"{payload.search_period_start} to {payload.search_period_end}, "
+                                        f"yet registered Mortgage Deed (Doc No: {doc_num}) dated "
+                                        f"{tx.transaction_date} exists within this search window."
+                                    ),
+                                    evidence_context={
+                                        "ec_document_id": str(payload.ec_source_document_id),
+                                        "contradictory_transaction_id": str(tx.id),
+                                        "contradictory_document_number": doc_num,
+                                        "transaction_date": str(tx.transaction_date),
+                                        "search_period": f"{payload.search_period_start} to {payload.search_period_end}",
+                                    },
+                                    recommendation=(
+                                        "Immediate manual verification at Sub-Registrar Office required. "
+                                        "Check SRO Index II registers for indexation omissions or fraud."
+                                    ),
+                                )
+                            )
+                    elif tx.transaction_date < payload.search_period_start:
+                        # Check whether this prior mortgage was already discharged
+                        is_discharged = any(
+                            dtx.transaction_date >= tx.transaction_date
+                            and (
+                                doc_num.upper() in (getattr(dtx.legal_instrument, "recitals_summary", "") or "").upper()
+                                or self._normalize_doc_ref(doc_num) in (getattr(dtx.legal_instrument, "recitals_summary", "") or "")
+                            )
+                            for dtx in transactions
+                            if dtx.transaction_type in ("MORTGAGE_DISCHARGE_RELEASE", "RECEIPT_OF_DISCHARGE")
                         )
-                    )
+                        if not is_discharged:
+                            discrepancies.append(
+                                EncumbranceDiscrepancyFinding(
+                                    category="ACTIVE_MORTGAGE_OUTSIDE_NIL_EC_WINDOW",
+                                    severity="HIGH",
+                                    title=f"Active Prior Mortgage Outside Nil EC Window ({doc_num})",
+                                    description=(
+                                        f"Active Mortgage Deed (Doc No: {doc_num}) dated {tx.transaction_date} precedes "
+                                        f"the Nil EC search period ({payload.search_period_start} to {payload.search_period_end}). "
+                                        f"The Nil EC has incomplete temporal coverage and does not certify or extinguish prior liabilities."
+                                    ),
+                                    evidence_context={
+                                        "document_number": doc_num,
+                                        "transaction_date": str(tx.transaction_date),
+                                        "search_period": f"{payload.search_period_start} to {payload.search_period_end}",
+                                    },
+                                    recommendation=f"Obtain an extended search Nil EC or Form 15 covering from year {tx.transaction_date.year}.",
+                                )
+                            )
 
+            msg = (
+                f"Form 16 Nil EC linked with {len(discrepancies)} coverage discrepancies detected: does not certify clear title."
+                if discrepancies
+                else "Form 16 Nil EC successfully linked for examined search window."
+            )
             return ECLinkResponse(
                 property_id=payload.property_id,
                 ec_source_document_id=payload.ec_source_document_id,
@@ -168,7 +224,7 @@ class EncumbranceService:
                 discrepancies_detected=len(discrepancies),
                 charges=[],
                 discrepancies=discrepancies,
-                message="Form 16 Nil EC successfully linked and cross-verified.",
+                message=msg,
             )
 
         # ----------------------------------------------------------------------
@@ -215,24 +271,46 @@ class EncumbranceService:
                 )
             seen_ec_entries.add(entry_key)
 
-            # Match against recorded mortgage transactions
+            # Match against recorded mortgage transactions with ambiguity preservation
             matched_tx: Optional[RecordedTransaction] = None
+            candidate_matches: List[RecordedTransaction] = []
+
             for mtx in mortgage_txs:
                 inst = mtx.legal_instrument
                 inst_doc = getattr(inst, "document_number", "")
                 if entry.originating_doc_ref and self._doc_numbers_match(entry.originating_doc_ref, inst_doc):
-                    matched_tx = mtx
-                    break
-                # Secondary match: date + claimant/nature
-                if mtx.transaction_date == entry.entry_date:
-                    matched_tx = mtx
-                    break
+                    candidate_matches.append(mtx)
+                elif not entry.originating_doc_ref:
+                    # Secondary matching requires:
+                    # 1. Matching transaction date
+                    # 2. Claimant/Mortgagee verification against instrument parties
+                    if mtx.transaction_date == entry.entry_date:
+                        claimant_norm = entry.claimant_name.strip().upper()
+                        inst_parties = [p.full_name.strip().upper() for p in getattr(inst, "parties", [])]
+                        generic_words = {
+                            "BANK", "LTD", "LIMITED", "CORP", "CORPORATION", "FINANCE", "FINANCIAL",
+                            "HOUSING", "OF", "THE", "AND", "CO", "CO-OP", "COOPERATIVE", "SOCIETY",
+                            "TRUST", "SERVICES", "INDIA", "PVT", "PRIVATE"
+                        }
+                        # Verbatim match or distinctive non-generic token match
+                        distinctive_tokens = [
+                            tok for tok in claimant_norm.split()
+                            if tok not in generic_words and len(tok) >= 3
+                        ]
+                        name_matched = any(
+                            claimant_norm in p_name or p_name in claimant_norm
+                            or (distinctive_tokens and any(tok in p_name for tok in distinctive_tokens))
+                            for p_name in inst_parties
+                        )
+                        if name_matched:
+                            candidate_matches.append(mtx)
 
             orig_tx_id: Optional[uuid.UUID] = None
             charge_status = "ACTIVE"
             notes_text = f"EC Ref: {entry.originating_doc_ref or 'N/A'}."
 
-            if matched_tx:
+            if len(candidate_matches) == 1:
+                matched_tx = candidate_matches[0]
                 orig_tx_id = matched_tx.id
                 matched_tx_ids.add(matched_tx.id)
                 # Check for amount inconsistency between deed consideration and EC amount
@@ -259,6 +337,29 @@ class EncumbranceService:
                             recommendation="Inspect mortgage deed covenant to confirm whether stamp duty or principal was misstated in EC.",
                         )
                     )
+            elif len(candidate_matches) > 1:
+                # Ambiguous match: multiple candidates match the same entry
+                unmatched_entries_count += 1
+                charge_status = "AMBIGUOUS"
+                notes_text += f" Multiple candidate deeds ({len(candidate_matches)}) matched on date/criteria. Requires reviewer resolution."
+                discrepancies.append(
+                    EncumbranceDiscrepancyFinding(
+                        category="AMBIGUOUS_EC_MATCH",
+                        severity="HIGH",
+                        title=f"Multiple Candidate Deeds for EC Entry ({entry.originating_doc_ref or 'Unnumbered'})",
+                        description=(
+                            f"The EC entry on {entry.entry_date} for claimant '{entry.claimant_name}' matches "
+                            f"{len(candidate_matches)} distinct registered transactions. Ambiguity preserved for officer review."
+                        ),
+                        evidence_context={
+                            "doc_ref": entry.originating_doc_ref,
+                            "entry_date": str(entry.entry_date),
+                            "claimant_name": entry.claimant_name,
+                            "candidate_transaction_ids": [str(c.id) for c in candidate_matches],
+                        },
+                        recommendation="Review registration details and party schedules to correlate to the correct deed.",
+                    )
+                )
             else:
                 unmatched_entries_count += 1
                 charge_status = "UNMATCHED"
@@ -478,7 +579,7 @@ class EncumbranceService:
         Correlate an active mortgage charge with a discharge/release transaction.
         Tracks full vs partial redemption by amount and property parcel.
         """
-        enc = await self._enc_repo.get_encumbrance_by_id(charge_id)
+        enc = await self._enc_repo.get_encumbrance_by_id(charge_id, for_update=True)
         if not enc:
             raise EntityNotFoundError(entity="EncumbranceRecord", entity_id=str(charge_id))
 
@@ -491,8 +592,38 @@ class EncumbranceService:
                 entity="RecordedTransaction", entity_id=str(payload.discharge_transaction_id)
             )
 
-        # Chronology verification
         effective_discharge_date = payload.discharge_date or discharge_tx.transaction_date
+
+        # Idempotency check: prevent duplicate execution / double deduction
+        ep_links = await self._enc_repo.get_encumbrance_properties_by_enc_id(charge_id)
+        if payload.release_property_id and not payload.is_full_discharge:
+            target_ep = next((ep for ep in ep_links if ep.property_id == payload.release_property_id), None)
+            if not target_ep:
+                raise LandGovError(
+                    code="PROPERTY_NOT_IN_CHARGE",
+                    message=f"Property {payload.release_property_id} is not encumbered under charge {charge_id}.",
+                    status_code=400,
+                )
+            if target_ep.parcel_charge_status == "RELEASED" and target_ep.release_transaction_id == discharge_tx.id:
+                return CorrelateDischargeResponse(
+                    charge=self._to_record_response(enc),
+                    correlated_discharge_transaction_id=discharge_tx.id,
+                    is_full_discharge=False,
+                    released_amount=float(enc.released_amount) if enc.released_amount is not None else None,
+                    remaining_amount=float(enc.remaining_amount) if enc.remaining_amount is not None else None,
+                    message="Parcel discharge was previously correlated; idempotent response returned.",
+                )
+        elif payload.is_full_discharge and enc.charge_status == "DISCHARGED" and enc.discharge_transaction_id == discharge_tx.id:
+            return CorrelateDischargeResponse(
+                charge=self._to_record_response(enc),
+                correlated_discharge_transaction_id=discharge_tx.id,
+                is_full_discharge=True,
+                released_amount=float(enc.released_amount) if enc.released_amount is not None else None,
+                remaining_amount=float(enc.remaining_amount) if enc.remaining_amount is not None else None,
+                message="Mortgage discharge was previously correlated; idempotent response returned.",
+            )
+
+        # Chronology verification
         if enc.originating_transaction and effective_discharge_date < enc.originating_transaction.transaction_date:
             raise LandGovError(
                 code="CHRONOLOGICAL_DISCHARGE_CONFLICT",
@@ -504,15 +635,9 @@ class EncumbranceService:
             )
 
         # Handle partial release on multi-property mortgage
-        ep_links = await self._enc_repo.get_encumbrance_properties_by_enc_id(charge_id)
         if payload.release_property_id and not payload.is_full_discharge:
             target_ep = next((ep for ep in ep_links if ep.property_id == payload.release_property_id), None)
-            if not target_ep:
-                raise LandGovError(
-                    code="PROPERTY_NOT_IN_CHARGE",
-                    message=f"Property {payload.release_property_id} is not encumbered under charge {charge_id}.",
-                    status_code=400,
-                )
+            assert target_ep is not None
             target_ep.parcel_charge_status = "RELEASED"
             target_ep.release_transaction_id = discharge_tx.id
             target_ep.release_date = effective_discharge_date
@@ -534,8 +659,15 @@ class EncumbranceService:
             enc.charge_status = "DISCHARGED"
 
         # Financial reconciliation
-        if payload.released_amount is not None:
-            rel_dec = Decimal(str(payload.released_amount))
+        # If payload.released_amount was omitted but target_ep had an allocated_amount, use target_ep.allocated_amount
+        effective_rel_amt = payload.released_amount
+        if effective_rel_amt is None and payload.release_property_id and not payload.is_full_discharge:
+            target_ep = next((ep for ep in ep_links if ep.property_id == payload.release_property_id), None)
+            if target_ep and target_ep.allocated_amount is not None:
+                effective_rel_amt = float(target_ep.allocated_amount)
+
+        if effective_rel_amt is not None:
+            rel_dec = Decimal(str(effective_rel_amt))
             if enc.encumbered_amount is not None and rel_dec > enc.encumbered_amount:
                 raise LandGovError(
                     code="RELEASED_EXCEEDS_TOTAL",
@@ -601,21 +733,27 @@ class EncumbranceService:
 
         for c in charges:
             st = c.charge_status
+            rel = c.released_amount or Decimal("0.00")
+
             if st == "ACTIVE":
                 active_count += 1
             elif st == "DISCHARGED":
                 discharged_count += 1
+                # For discharged charges, unreleased remaining balance is 0.00
+                if c.released_amount is None and c.encumbered_amount is not None:
+                    rel = c.encumbered_amount
             elif st == "UNMATCHED":
                 unmatched_count += 1
             elif st == "DISPUTED":
                 disputed_count += 1
             elif st == "PARTIALLY_DISCHARGED":
                 active_count += 1
+            elif st == "AMBIGUOUS":
+                unmatched_count += 1
 
             if c.encumbered_amount is not None:
                 total_encumbered += c.encumbered_amount
-            if c.released_amount is not None:
-                total_released += c.released_amount
+            total_released += rel
 
             if min_start is None or c.search_period_start < min_start:
                 min_start = c.search_period_start
@@ -710,9 +848,19 @@ class EncumbranceService:
         reviewer_user_id: uuid.UUID,
     ) -> EncumbranceRecordResponse:
         """Adjudicate an encumbrance record with reviewer decision and notes."""
-        enc = await self._enc_repo.get_encumbrance_by_id(charge_id)
+        enc = await self._enc_repo.get_encumbrance_by_id(charge_id, for_update=True)
         if not enc:
             raise EntityNotFoundError(entity="EncumbranceRecord", entity_id=str(charge_id))
+
+        # Validate legal status transitions
+        if enc.charge_status == "DISCHARGED" and payload.decision == "ACTIVE":
+            notes_upper = payload.reviewer_notes.upper()
+            if not any(keyword in notes_upper for keyword in ("DISPUTE", "FRAUD", "COURT", "SET ASIDE", "FORGERY")):
+                raise LandGovError(
+                    code="INVALID_STATUS_TRANSITION",
+                    message="Cannot transition a DISCHARGED charge to ACTIVE without citing court order, fraud, or dispute grounds.",
+                    status_code=400,
+                )
 
         enc.charge_status = payload.decision
         if payload.remaining_amount_override is not None:

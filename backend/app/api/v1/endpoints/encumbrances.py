@@ -69,7 +69,7 @@ def _make_encumbrance_service(db: AsyncSession) -> EncumbranceService:
 async def link_encumbrance_certificate(
     payload: ECLinkRequest,
     current_user=Depends(
-        require_role("REVIEWER", "OFFICER", "SUPERVISOR", "ADMIN")
+        require_role("REVIEWER", "OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN")
     ),
     db: AsyncSession = Depends(get_db_session),
 ) -> ECLinkResponse:
@@ -93,7 +93,7 @@ async def correlate_discharge(
     charge_id: uuid.UUID,
     payload: CorrelateDischargeRequest,
     current_user=Depends(
-        require_role("REVIEWER", "OFFICER", "SUPERVISOR", "ADMIN")
+        require_role("REVIEWER", "OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN")
     ),
     db: AsyncSession = Depends(get_db_session),
 ) -> CorrelateDischargeResponse:
@@ -139,7 +139,7 @@ async def adjudicate_encumbrance(
     charge_id: uuid.UUID,
     payload: EncumbranceAdjudicateRequest,
     current_user=Depends(
-        require_role("REVIEWER", "OFFICER", "SUPERVISOR", "ADMIN")
+        require_role("REVIEWER", "OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN")
     ),
     db: AsyncSession = Depends(get_db_session),
 ) -> EncumbranceRecordResponse:

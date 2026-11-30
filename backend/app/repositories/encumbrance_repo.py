@@ -37,9 +37,9 @@ class EncumbranceRepository(BaseRepository[EncumbranceRecord]):
         return record
 
     async def get_encumbrance_by_id(
-        self, encumbrance_id: uuid.UUID
+        self, encumbrance_id: uuid.UUID, for_update: bool = False
     ) -> Optional[EncumbranceRecord]:
-        """Fetch a single EncumbranceRecord with properties and transactions loaded."""
+        """Fetch a single EncumbranceRecord with properties and transactions loaded, optionally with row-level lock."""
         stmt = (
             select(EncumbranceRecord)
             .where(EncumbranceRecord.id == encumbrance_id)
@@ -56,6 +56,8 @@ class EncumbranceRepository(BaseRepository[EncumbranceRecord]):
                 selectinload(EncumbranceRecord.property),
             )
         )
+        if for_update:
+            stmt = stmt.with_for_update()
         result = await self.session.execute(stmt)
         return result.scalars().first()
 

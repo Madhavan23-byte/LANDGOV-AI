@@ -123,7 +123,7 @@ class EncumbranceAdjudicateRequest(BaseModel):
 
     decision: str = Field(
         ...,
-        description="Target status: ACTIVE, DISCHARGED, PARTIALLY_DISCHARGED, DISPUTED, UNMATCHED, WAIVED",
+        description="Target status: ACTIVE, DISCHARGED, PARTIALLY_DISCHARGED, DISPUTED, UNMATCHED, WAIVED, AMBIGUOUS",
     )
     reviewer_notes: str = Field(..., min_length=5, description="Mandatory audit justification")
     remaining_amount_override: Optional[float] = Field(
@@ -134,10 +134,17 @@ class EncumbranceAdjudicateRequest(BaseModel):
     @classmethod
     def validate_decision(cls, v: str) -> str:
         val = v.strip().upper()
-        allowed = {"ACTIVE", "DISCHARGED", "PARTIALLY_DISCHARGED", "DISPUTED", "UNMATCHED", "WAIVED"}
+        allowed = {"ACTIVE", "DISCHARGED", "PARTIALLY_DISCHARGED", "DISPUTED", "UNMATCHED", "WAIVED", "AMBIGUOUS"}
         if val not in allowed:
             raise ValueError(f"Decision must be one of {allowed}")
         return val
+
+    @field_validator("reviewer_notes")
+    @classmethod
+    def validate_reviewer_notes(cls, v: str) -> str:
+        if not v or not v.strip():
+            raise ValueError("Reviewer notes cannot be blank or whitespace.")
+        return v.strip()
 
 
 class EncumbrancePropertyResponse(BaseModel):

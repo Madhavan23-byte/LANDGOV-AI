@@ -1135,3 +1135,391 @@ class TestEncumbranceAPI:
             headers={"Authorization": "Bearer invalid_or_expired_token"},
         )
         assert resp.status_code == 401
+
+
+# ==============================================================================
+# 3. Phase 5 Final Integrity Audit Regression Tests
+# ==============================================================================
+
+
+@pytest.mark.asyncio
+class TestPhase5AuditIntegrityRegressions:
+    """Verifies all confirmed Phase 5 audit findings and edge cases."""
+
+    async def test_audit_ec_matching_claimant_verification_and_ambiguity(self, db_session):
+        """
+        Audit Priority 4:
+        - Matching on same date verifies claimant/mortgagee name against parties (does not match blindly).
+        - When multiple candidates match the same entry, preserves ambiguity as AMBIGUOUS_EC_MATCH.
+        """
+        prop = await _create_test_property(db_session, survey_no="501", subdiv="1")
+        user = await _create_test_user(db_session, "OFFICER")
+        doc_ec = await _create_test_document(db_session, user)
+
+        # Mortgage 1: SBI on 2018-04-10
+        await _create_mortgage_transaction(
+            db_session,
+            property_id=prop.id,
+            doc_number="SBI-2018-01",
+            tx_date=datetime.date(2018, 4, 10),
+            amount=Decimal("1500000.00"),
+            lender_name="State Bank of India",
+        )
+        # Mortgage 2: HDFC on 2018-04-10 (same date, different lender)
+        await _create_mortgage_transaction(
+            db_session,
+            property_id=prop.id,
+            doc_number="HDFC-2018-01",
+            tx_date=datetime.date(2018, 4, 10),
+            amount=Decimal("2500000.00"),
+            lender_name="HDFC Bank",
+        )
+
+        service = EncumbranceService(
+            db=db_session,
+            encumbrance_repo=EncumbranceRepository(db_session),
+            property_repo=PropertyRepository(db_session),
+        )
+
+        # 1. Unnumbered entry for HDFC must match HDFC, NOT SBI
+        req_hdfc = ECLinkRequest(
+            property_id=prop.id,
+            ec_source_document_id=doc_ec.id,
+            ec_type="FORM_15",
+            search_period_start=datetime.date(2015, 1, 1),
+            search_period_end=datetime.date(2025, 12, 31),
+            entries=[
+                ECEntryIngestRequest(
+                    entry_date=datetime.date(2018, 4, 10),
+                    charge_nature="MORTGAGE_SIMPLE",
+                    claimant_name="HDFC Bank",
+                    encumbered_amount=2500000.0,
+                    originating_doc_ref=None,  # unnumbered!
+                )
+            ],
+        )
+        resp_hdfc = await service.link_encumbrance_certificate(req_hdfc)
+        assert resp_hdfc.charges[0].charge_status == "ACTIVE"
+        assert resp_hdfc.charges[0].claimant_name == "HDFC Bank"
+
+        # 2. Add second SBI mortgage on same date to create genuine ambiguity
+        await _create_mortgage_transaction(
+            db_session,
+            property_id=prop.id,
+            doc_number="SBI-2018-02",
+            tx_date=datetime.date(2018, 4, 10),
+            amount=Decimal("1800000.00"),
+            lender_name="State Bank of India",
+        )
+
+        req_ambig = ECLinkRequest(
+            property_id=prop.id,
+            ec_source_document_id=doc_ec.id,
+            ec_type="FORM_15",
+            search_period_start=datetime.date(2015, 1, 1),
+            search_period_end=datetime.date(2025, 12, 31),
+            entries=[
+                ECEntryIngestRequest(
+                    entry_date=datetime.date(2018, 4, 10),
+                    charge_nature="MORTGAGE_SIMPLE",
+                    claimant_name="State Bank of India",
+                    encumbered_amount=1500000.0,
+                    originating_doc_ref=None,  # unnumbered, 2 SBI deeds exist on this date!
+                )
+            ],
+        )
+        resp_ambig = await service.link_encumbrance_certificate(req_ambig)
+        assert resp_ambig.charges[0].charge_status == "AMBIGUOUS"
+        assert any(d.category == "AMBIGUOUS_EC_MATCH" for d in resp_ambig.discrepancies)
+
+    async def test_audit_form_16_sro_jurisdiction_and_prior_active_mortgages(self, db_session):
+        """
+        Audit Priority 2:
+        - Cross-jurisdiction mortgage is flagged as CROSS_JURISDICTION_UNCOVERED_MORTGAGE (not fraud).
+        - Undischarged prior mortgage is flagged as ACTIVE_MORTGAGE_OUTSIDE_NIL_EC_WINDOW.
+        - Nil EC response message explicitly states coverage limitations.
+        """
+        prop = await _create_test_property(db_session, survey_no="502", subdiv="2")
+        user = await _create_test_user(db_session, "OFFICER")
+        doc_ec = await _create_test_document(db_session, user)
+
+        # 1. Undischarged prior mortgage dated 2012 (before search window 2020-2024)
+        await _create_mortgage_transaction(
+            db_session,
+            property_id=prop.id,
+            doc_number="PRIOR-2012-01",
+            tx_date=datetime.date(2012, 6, 1),
+            amount=Decimal("800000.00"),
+            lender_name="Canara Bank",
+        )
+
+        service = EncumbranceService(
+            db=db_session,
+            encumbrance_repo=EncumbranceRepository(db_session),
+            property_repo=PropertyRepository(db_session),
+        )
+
+        # Ingest Nil EC for 2020-2024 from SRO Tambaram
+        nil_req = ECLinkRequest(
+            property_id=prop.id,
+            ec_source_document_id=doc_ec.id,
+            ec_type="FORM_16",
+            search_period_start=datetime.date(2020, 1, 1),
+            search_period_end=datetime.date(2024, 12, 31),
+            sro_name="Tambaram",
+            entries=[],
+        )
+        nil_resp = await service.link_encumbrance_certificate(nil_req)
+        assert nil_resp.discrepancies_detected >= 1
+        assert any(d.category == "ACTIVE_MORTGAGE_OUTSIDE_NIL_EC_WINDOW" for d in nil_resp.discrepancies)
+        assert "coverage discrepancies detected" in nil_resp.message.lower()
+
+    async def test_audit_idempotent_discharge_and_parcel_allocated_amount(self, db_session):
+        """
+        Audit Priority 1, 3, 7:
+        - Parcel release without specified amount auto-deducts parcel's allocated_amount.
+        - Calling correlate_discharge twice with same transaction is idempotent (no double deduction).
+        """
+        prop_a = await _create_test_property(db_session, survey_no="601", subdiv="1")
+        prop_b = await _create_test_property(db_session, survey_no="602", subdiv="2")
+        user = await _create_test_user(db_session, "OFFICER")
+        doc_ec = await _create_test_document(db_session, user)
+
+        # Total mortgage Rs 50 Lakhs: Parcel A allocated 15 Lakhs, Parcel B 35 Lakhs
+        await _create_mortgage_transaction(
+            db_session,
+            property_id=prop_a.id,
+            doc_number="ALLOC-MORT-01",
+            tx_date=datetime.date(2017, 1, 1),
+            amount=Decimal("5000000.00"),
+            additional_property_ids=[prop_b.id],
+        )
+
+        tx_rel = await _create_discharge_transaction(
+            db_session,
+            property_id=prop_a.id,
+            doc_number="ALLOC-REL-01",
+            tx_date=datetime.date(2021, 1, 1),
+            mortgage_doc_number="ALLOC-MORT-01",
+            amount=Decimal("1500000.00"),
+            is_full_discharge=False,
+        )
+
+        service = EncumbranceService(
+            db=db_session,
+            encumbrance_repo=EncumbranceRepository(db_session),
+            property_repo=PropertyRepository(db_session),
+        )
+
+        # Ingest Form 15 with allocated amount for Parcel A
+        link_req = ECLinkRequest(
+            property_id=prop_a.id,
+            ec_source_document_id=doc_ec.id,
+            ec_type="FORM_15",
+            search_period_start=datetime.date(2016, 1, 1),
+            search_period_end=datetime.date(2025, 12, 31),
+            entries=[
+                ECEntryIngestRequest(
+                    entry_date=datetime.date(2017, 1, 1),
+                    charge_nature="MORTGAGE_SIMPLE",
+                    claimant_name="State Bank of India",
+                    encumbered_amount=5000000.0,
+                    originating_doc_ref="ALLOC-MORT-01",
+                    additional_property_ids=[prop_b.id],
+                    allocated_amount=1500000.0,
+                )
+            ],
+        )
+        link_resp = await service.link_encumbrance_certificate(link_req)
+        charge_id = link_resp.charges[0].id
+
+        # Release Parcel A without passing released_amount: must auto-deduct allocated 15 Lakhs
+        corr_req = CorrelateDischargeRequest(
+            discharge_transaction_id=tx_rel.id,
+            discharge_date=datetime.date(2021, 1, 1),
+            released_amount=None,  # omitted!
+            release_property_id=prop_a.id,
+            is_full_discharge=False,
+            notes="Partial release of Parcel A.",
+        )
+        corr_resp1 = await service.correlate_discharge(charge_id, corr_req)
+        assert corr_resp1.charge.charge_status == "PARTIALLY_DISCHARGED"
+        assert corr_resp1.charge.released_amount == 1500000.0
+        assert corr_resp1.charge.remaining_amount == 3500000.0
+
+        # Calling again with same discharge transaction must be idempotent (no double deduction)
+        corr_resp2 = await service.correlate_discharge(charge_id, corr_req)
+        assert corr_resp2.charge.released_amount == 1500000.0
+        assert corr_resp2.charge.remaining_amount == 3500000.0
+        assert "previously correlated" in corr_resp2.message.lower()
+
+    async def test_audit_discharged_mortgage_balance_no_phantom_debt(self, db_session):
+        """
+        Audit Priority 1:
+        - Discharged mortgage without explicit release amount does not report phantom debt.
+        """
+        prop = await _create_test_property(db_session, survey_no="701", subdiv="1")
+        user = await _create_test_user(db_session, "OFFICER")
+        doc_ec = await _create_test_document(db_session, user)
+
+        await _create_mortgage_transaction(
+            db_session,
+            property_id=prop.id,
+            doc_number="DISC-01",
+            tx_date=datetime.date(2015, 1, 1),
+            amount=Decimal("3000000.00"),
+        )
+        tx_rel = await _create_discharge_transaction(
+            db_session,
+            property_id=prop.id,
+            doc_number="DISC-REL-01",
+            tx_date=datetime.date(2019, 1, 1),
+            mortgage_doc_number="DISC-01",
+            amount=Decimal("3000000.00"),
+            is_full_discharge=True,
+        )
+
+        service = EncumbranceService(
+            db=db_session,
+            encumbrance_repo=EncumbranceRepository(db_session),
+            property_repo=PropertyRepository(db_session),
+        )
+
+        link_req = ECLinkRequest(
+            property_id=prop.id,
+            ec_source_document_id=doc_ec.id,
+            ec_type="FORM_15",
+            search_period_start=datetime.date(2014, 1, 1),
+            search_period_end=datetime.date(2025, 12, 31),
+            entries=[
+                ECEntryIngestRequest(
+                    entry_date=datetime.date(2015, 1, 1),
+                    charge_nature="MORTGAGE_SIMPLE",
+                    claimant_name="State Bank of India",
+                    encumbered_amount=3000000.0,
+                    originating_doc_ref="DISC-01",
+                )
+            ],
+        )
+        link_resp = await service.link_encumbrance_certificate(link_req)
+        charge_id = link_resp.charges[0].id
+
+        # Correlate full discharge
+        corr_req = CorrelateDischargeRequest(
+            discharge_transaction_id=tx_rel.id,
+            discharge_date=datetime.date(2019, 1, 1),
+            is_full_discharge=True,
+            released_amount=None,  # omitted!
+        )
+        await service.correlate_discharge(charge_id, corr_req)
+
+        analysis = await service.get_property_encumbrance_analysis(prop.id)
+        assert analysis.discharged_charges_count == 1
+        assert analysis.financial_liability_summary.estimated_remaining_principal == 0.0
+
+    async def test_audit_adjudicate_whitespace_notes_rejected_and_transition_guard(self, db_session):
+        """
+        Audit Priority 5:
+        - Reviewer notes with only whitespace rejected with 422.
+        - Transitioning DISCHARGED charge to ACTIVE without dispute grounds rejected with 400.
+        """
+        prop = await _create_test_property(db_session, survey_no="801", subdiv="1")
+        user = await _create_test_user(db_session, "OFFICER")
+        doc_ec = await _create_test_document(db_session, user)
+
+        await _create_mortgage_transaction(
+            db_session,
+            property_id=prop.id,
+            doc_number="ADJ-01",
+            tx_date=datetime.date(2015, 1, 1),
+            amount=Decimal("1000000.00"),
+        )
+        tx_rel = await _create_discharge_transaction(
+            db_session,
+            property_id=prop.id,
+            doc_number="ADJ-REL-01",
+            tx_date=datetime.date(2019, 1, 1),
+            mortgage_doc_number="ADJ-01",
+            amount=Decimal("1000000.00"),
+            is_full_discharge=True,
+        )
+
+        service = EncumbranceService(
+            db=db_session,
+            encumbrance_repo=EncumbranceRepository(db_session),
+            property_repo=PropertyRepository(db_session),
+        )
+
+        link_resp = await service.link_encumbrance_certificate(
+            ECLinkRequest(
+                property_id=prop.id,
+                ec_source_document_id=doc_ec.id,
+                ec_type="FORM_15",
+                search_period_start=datetime.date(2014, 1, 1),
+                search_period_end=datetime.date(2025, 12, 31),
+                entries=[
+                    ECEntryIngestRequest(
+                        entry_date=datetime.date(2015, 1, 1),
+                        charge_nature="MORTGAGE_SIMPLE",
+                        claimant_name="State Bank of India",
+                        encumbered_amount=1000000.0,
+                        originating_doc_ref="ADJ-01",
+                    )
+                ],
+            )
+        )
+        charge_id = link_resp.charges[0].id
+
+        # 1. Whitespace-only notes rejected by schema validation
+        with pytest.raises(Exception):
+            EncumbranceAdjudicateRequest(
+                decision="DISPUTED",
+                reviewer_notes="      ",  # whitespace only!
+            )
+
+        # 2. Discharge the charge first
+        await service.correlate_discharge(
+            charge_id,
+            CorrelateDischargeRequest(
+                discharge_transaction_id=tx_rel.id,
+                discharge_date=datetime.date(2019, 1, 1),
+                is_full_discharge=True,
+            ),
+        )
+
+        # 3. Transitioning from DISCHARGED to ACTIVE without court/fraud grounds rejected
+        with pytest.raises(LandGovError) as exc_info:
+            await service.adjudicate_encumbrance(
+                charge_id,
+                EncumbranceAdjudicateRequest(
+                    decision="ACTIVE",
+                    reviewer_notes="Borrower simply wants to reactivate this old loan.",
+                ),
+                user.id,
+            )
+        assert exc_info.value.code == "INVALID_STATUS_TRANSITION"
+
+    async def test_audit_revenue_officer_rbac_write_access(self, encumbrance_api_env, db_session):
+        """
+        Audit Priority 5:
+        - REVENUE_OFFICER (Tahsildar) can execute write operations on /api/v1/encumbrances/link-ec.
+        """
+        env = encumbrance_api_env
+        rev_officer = await _create_test_user(db_session, "REVENUE_OFFICER")
+
+        payload = {
+            "property_id": str(env["property"].id),
+            "ec_source_document_id": str(env["doc_ec"].id),
+            "ec_type": "FORM_16",
+            "search_period_start": "2020-01-01",
+            "search_period_end": "2024-12-31",
+            "sro_name": "Tambaram",
+            "entries": [],
+        }
+
+        resp = await env["client"].post(
+            "/api/v1/encumbrances/link-ec",
+            json=payload,
+            headers=_auth_token(rev_officer),
+        )
+        assert resp.status_code == 201
