@@ -48,6 +48,11 @@ class TitleRiskEvaluationResult:
     deductions: List[RiskDeduction]
     total_deductions: int
     evaluation_notes: str
+    score_heuristic_notice: str = (
+        "The Title Integrity Index is an institutional rule-based analytical heuristic (scale 0-100) "
+        "intended solely for internal documentary triage. It does NOT represent a legal probability "
+        "of defect, an actuarial/statistical risk measure, or a judicial certificate of title."
+    )
 
 
 class TitleRiskEvaluator:
@@ -190,76 +195,96 @@ class TitleRiskEvaluator:
         # ----------------------------------------------------------------------
         # 2. Lineage Gaps, Chronology, and Rival Claims
         # ----------------------------------------------------------------------
-        # A. Lineage Gap Findings
+        # A. Lineage Gap Findings (with deduplication and deduction caps)
+        rival_points = 0
+        chrono_points = 0
+        chain_break_points = 0
+        disputed_points = 0
+
         for gap in lineage_gaps:
             if gap.gap_type in ("SHARE_OVER_ALIENATION", "RIVAL_CLAIM"):
                 has_unresolved_conflicts = True
-                deductions.append(
-                    RiskDeduction(
-                        category="LINEAGE",
-                        code="RIVAL_CLAIM_OVER_ALIENATION",
-                        severity="CRITICAL",
-                        points=30,
-                        description=gap.description or "Grantor alienated aggregate share exceeding 100% across multiple conveyances.",
+                if rival_points < 60:
+                    pts = min(30, 60 - rival_points)
+                    rival_points += pts
+                    deductions.append(
+                        RiskDeduction(
+                            category="LINEAGE",
+                            code="RIVAL_CLAIM_OVER_ALIENATION",
+                            severity="CRITICAL",
+                            points=pts,
+                            description=gap.description or "Grantor alienated aggregate share exceeding 100% across multiple conveyances.",
+                        )
                     )
-                )
-                red_flags.append({
-                    "severity": "CRITICAL",
-                    "code": "RIVAL_CLAIM_OVER_ALIENATION",
-                    "description": gap.description,
-                    "legal_implication": "Under TPA Section 48 and Registration Act Section 47, rival transfers create competing claims requiring civil adjudication.",
-                })
+                if not any(rf.get("code") == "RIVAL_CLAIM_OVER_ALIENATION" for rf in red_flags):
+                    red_flags.append({
+                        "severity": "CRITICAL",
+                        "code": "RIVAL_CLAIM_OVER_ALIENATION",
+                        "description": gap.description,
+                        "legal_implication": "Under TPA Section 48 and Registration Act Section 47, rival transfers create competing claims requiring civil adjudication.",
+                    })
             elif gap.gap_type in ("CHRONOLOGICAL_CONFLICT", "CHRONOLOGY_ANOMALY"):
                 has_unresolved_conflicts = True
-                deductions.append(
-                    RiskDeduction(
-                        category="LINEAGE",
-                        code="CHRONOLOGICAL_INVERSION",
-                        severity="CRITICAL",
-                        points=25,
-                        description=gap.description or "Transaction antedates grantor acquisition date.",
+                if chrono_points < 50:
+                    pts = min(25, 50 - chrono_points)
+                    chrono_points += pts
+                    deductions.append(
+                        RiskDeduction(
+                            category="LINEAGE",
+                            code="CHRONOLOGICAL_INVERSION",
+                            severity="CRITICAL",
+                            points=pts,
+                            description=gap.description or "Transaction antedates grantor acquisition date.",
+                        )
                     )
-                )
-                red_flags.append({
-                    "severity": "CRITICAL",
-                    "code": "CHRONOLOGICAL_INVERSION",
-                    "description": gap.description,
-                    "legal_implication": "Under nemo dat quod non habet (TPA Sections 7 and 8), chronological inversion represents a candidate title chain anomaly.",
-                })
+                if not any(rf.get("code") == "CHRONOLOGICAL_INVERSION" for rf in red_flags):
+                    red_flags.append({
+                        "severity": "CRITICAL",
+                        "code": "CHRONOLOGICAL_INVERSION",
+                        "description": gap.description,
+                        "legal_implication": "Under nemo dat quod non habet (TPA Sections 7 and 8), chronological inversion represents a candidate title chain anomaly.",
+                    })
             elif gap.gap_type in ("BREAK_IN_CHAIN", "MISSING_ROOT_DEED"):
                 has_potential_issues = True
-                deductions.append(
-                    RiskDeduction(
-                        category="LINEAGE",
-                        code="BREAK_IN_TITLE_CHAIN",
-                        severity="HIGH",
-                        points=20,
-                        description=gap.description or "Unlinked transaction or gap preceding verified root of title.",
+                if chain_break_points < 40:
+                    pts = min(20, 40 - chain_break_points)
+                    chain_break_points += pts
+                    deductions.append(
+                        RiskDeduction(
+                            category="LINEAGE",
+                            code="BREAK_IN_TITLE_CHAIN",
+                            severity="HIGH",
+                            points=pts,
+                            description=gap.description or "Unlinked transaction or gap preceding verified root of title.",
+                        )
                     )
-                )
-                red_flags.append({
-                    "severity": "HIGH",
-                    "code": "BREAK_IN_TITLE_CHAIN",
-                    "description": gap.description,
-                    "legal_implication": "Break in continuous derivation of title over the examination period.",
-                })
+                if not any(rf.get("code") == "BREAK_IN_TITLE_CHAIN" for rf in red_flags):
+                    red_flags.append({
+                        "severity": "HIGH",
+                        "code": "BREAK_IN_TITLE_CHAIN",
+                        "description": gap.description,
+                        "legal_implication": "Break in continuous derivation of title over the examination period.",
+                    })
             elif gap.gap_type == "UNRESOLVED_DISPUTE":
                 has_unresolved_conflicts = True
-                deductions.append(
-                    RiskDeduction(
-                        category="LINEAGE",
-                        code="DISPUTED_LINEAGE_EDGE",
-                        severity="HIGH",
-                        points=20,
-                        description=gap.description or "Lineage transfer relationship is explicitly flagged as DISPUTED.",
+                if disputed_points == 0:
+                    disputed_points = 20
+                    deductions.append(
+                        RiskDeduction(
+                            category="LINEAGE",
+                            code="DISPUTED_LINEAGE_EDGE",
+                            severity="HIGH",
+                            points=20,
+                            description=gap.description or "Lineage transfer relationship is explicitly flagged as DISPUTED.",
+                        )
                     )
-                )
-                red_flags.append({
-                    "severity": "HIGH",
-                    "code": "DISPUTED_LINEAGE_EDGE",
-                    "description": gap.description,
-                    "legal_implication": "Rival or disputed chain of title edge undergoing adjudication.",
-                })
+                if not any(rf.get("code") == "DISPUTED_LINEAGE_EDGE" for rf in red_flags):
+                    red_flags.append({
+                        "severity": "HIGH",
+                        "code": "DISPUTED_LINEAGE_EDGE",
+                        "description": gap.description,
+                        "legal_implication": "Rival or disputed chain of title edge undergoing adjudication.",
+                    })
 
         # B. Check for active disputed edges or pending unreviewed edges in relationships
         has_disputed_edge = any(r.hypothesis_status == "DISPUTED" for r in relationships)
@@ -337,139 +362,161 @@ class TitleRiskEvaluator:
                 )
 
         # ----------------------------------------------------------------------
-        # 4. Multi-Record Reconciliation & Discrepancies
+        # 4. Multi-Record Reconciliation & Discrepancies (Deduplicated)
         # ----------------------------------------------------------------------
         if reconciliation_result and reconciliation_result.discrepancies:
-            for disc in reconciliation_result.discrepancies:
-                if disc.status in ("RESOLVED", "WAIVED", "EXPLAINED"):
-                    continue
+            unresolved_discs = [
+                d for d in reconciliation_result.discrepancies
+                if d.status not in ("RESOLVED", "WAIVED", "EXPLAINED")
+            ]
 
-                if disc.discrepancy_category == "EXTENT_VARIANCE":
-                    var = disc.variance_percentage or 0.0
-                    if disc.severity == "CRITICAL" or var > 20.0:
-                        has_significant_discrepancies = True
-                        deductions.append(
-                            RiskDeduction(
-                                category="RECONCILIATION",
-                                code="CRITICAL_EXTENT_DISPARITY",
-                                severity="CRITICAL",
-                                points=25,
-                                description=f"Critical extent variance of {var:.2f}% exceeds institutional critical threshold.",
-                                source_reference=str(disc.id),
-                            )
-                        )
-                        red_flags.append({
-                            "severity": "CRITICAL",
-                            "code": "CRITICAL_EXTENT_DISPARITY",
-                            "description": f"Extent disparity of {var:.2f}% between registered deed schedule and cadastral parcel.",
-                            "legal_implication": disc.legal_implication,
-                        })
-                    elif disc.severity == "HIGH" or var > 10.0:
-                        has_significant_discrepancies = True
-                        deductions.append(
-                            RiskDeduction(
-                                category="RECONCILIATION",
-                                code="HIGH_EXTENT_DISPARITY",
-                                severity="HIGH",
-                                points=15,
-                                description=f"Substantial extent variance of {var:.2f}% between deed and revenue records.",
-                                source_reference=str(disc.id),
-                            )
-                        )
-                        red_flags.append({
-                            "severity": "HIGH",
-                            "code": "HIGH_EXTENT_DISPARITY",
-                            "description": f"Extent disparity of {var:.2f}% between deed and revenue records.",
-                            "legal_implication": disc.legal_implication,
-                        })
-                    else:
-                        has_potential_issues = True
-                        deductions.append(
-                            RiskDeduction(
-                                category="RECONCILIATION",
-                                code="MEDIUM_EXTENT_DISPARITY",
-                                severity="MEDIUM",
-                                points=8,
-                                description=f"Moderate extent variance of {var:.2f}% between deed schedule and revenue measurement.",
-                                source_reference=str(disc.id),
-                            )
-                        )
-
-                elif disc.discrepancy_category == "OWNER_MISMATCH":
-                    has_potential_issues = True
-                    deductions.append(
-                        RiskDeduction(
-                            category="RECONCILIATION",
-                            code="UNMUTATED_REVENUE_PATTA",
-                            severity="MEDIUM",
-                            points=10,
-                            description=f"Patta/Khatauni stands in name of '{disc.revenue_value}' rather than presumptive owner '{disc.registered_value}'.",
-                            source_reference=str(disc.id),
-                        )
-                    )
-                    red_flags.append({
-                        "severity": "MEDIUM",
-                        "code": "UNMUTATED_REVENUE_PATTA",
-                        "description": f"Administrative revenue record lists landholder as '{disc.revenue_value}' whereas registered deed indicates presumptive interest in '{disc.registered_value}'.",
-                        "legal_implication": (
-                            "Under Supreme Court doctrine (Sawarni v. Inder Kaur, 1996; Bhimabai, 2019), mutation entries "
-                            "do not confer legal title, but an unmutated conveyance creates fiscal ambiguity and exposure to rival revenue claims."
-                        ),
-                    })
-
-                elif disc.discrepancy_category == "BOUNDARY_DRIFT":
+            # 4A. Extent Disparity: Evaluate worst-case variance once to prevent double-penalization
+            extent_discs = [d for d in unresolved_discs if d.discrepancy_category == "EXTENT_VARIANCE"]
+            if extent_discs:
+                worst_extent = max(extent_discs, key=lambda d: d.variance_percentage or 0.0)
+                var = worst_extent.variance_percentage or 0.0
+                if worst_extent.severity == "CRITICAL" or var > 20.0:
                     has_significant_discrepancies = True
                     deductions.append(
                         RiskDeduction(
                             category="RECONCILIATION",
-                            code="BOUNDARY_DRIFT_DETECTED",
-                            severity="MEDIUM",
-                            points=10,
-                            description="Boundary landmark shifts detected across successive deeds in title chain.",
-                            source_reference=str(disc.id),
+                            code="CRITICAL_EXTENT_DISPARITY",
+                            severity="CRITICAL",
+                            points=25,
+                            description=f"Critical extent variance of {var:.2f}% exceeds institutional critical threshold.",
+                            source_reference=str(worst_extent.id),
                         )
                     )
                     red_flags.append({
-                        "severity": "MEDIUM",
-                        "code": "BOUNDARY_DRIFT_DETECTED",
-                        "description": "Boundary drift detected across successive instruments in title chain.",
-                        "legal_implication": disc.legal_implication,
+                        "severity": "CRITICAL",
+                        "code": "CRITICAL_EXTENT_DISPARITY",
+                        "description": f"Extent disparity of {var:.2f}% between registered deed schedule and cadastral parcel.",
+                        "legal_implication": worst_extent.legal_implication,
                     })
-
-                elif disc.discrepancy_category == "SURVEY_NUMBER_DISPARITY":
+                elif worst_extent.severity == "HIGH" or var > 10.0:
                     has_significant_discrepancies = True
                     deductions.append(
                         RiskDeduction(
                             category="RECONCILIATION",
-                            code="SURVEY_NUMBER_DISPARITY",
+                            code="HIGH_EXTENT_DISPARITY",
                             severity="HIGH",
                             points=15,
-                            description=f"Deed refers to unmapped survey number '{disc.registered_value}' not in master parcel records.",
-                            source_reference=str(disc.id),
+                            description=f"Substantial extent variance of {var:.2f}% between deed and revenue records.",
+                            source_reference=str(worst_extent.id),
                         )
                     )
                     red_flags.append({
                         "severity": "HIGH",
-                        "code": "SURVEY_NUMBER_DISPARITY",
-                        "description": f"Deed references unmapped survey/subdivision identifier '{disc.registered_value}'.",
-                        "legal_implication": disc.legal_implication,
+                        "code": "HIGH_EXTENT_DISPARITY",
+                        "description": f"Extent disparity of {var:.2f}% between deed and revenue records.",
+                        "legal_implication": worst_extent.legal_implication,
                     })
+                else:
+                    has_potential_issues = True
+                    deductions.append(
+                        RiskDeduction(
+                            category="RECONCILIATION",
+                            code="MEDIUM_EXTENT_DISPARITY",
+                            severity="MEDIUM",
+                            points=8,
+                            description=f"Moderate extent variance of {var:.2f}% between deed schedule and revenue measurement.",
+                            source_reference=str(worst_extent.id),
+                        )
+                    )
+
+            # 4B. Other Reconciliation Discrepancies (deduplicated per parcel)
+            for disc in unresolved_discs:
+                if disc.discrepancy_category == "OWNER_MISMATCH":
+                    if not any(d.code == "UNMUTATED_REVENUE_PATTA" for d in deductions):
+                        has_potential_issues = True
+                        deductions.append(
+                            RiskDeduction(
+                                category="RECONCILIATION",
+                                code="UNMUTATED_REVENUE_PATTA",
+                                severity="MEDIUM",
+                                points=10,
+                                description=f"Patta/Khatauni stands in name of '{disc.revenue_value}' rather than presumptive owner '{disc.registered_value}'.",
+                                source_reference=str(disc.id),
+                            )
+                        )
+                    if not any(rf.get("code") == "UNMUTATED_REVENUE_PATTA" for rf in red_flags):
+                        red_flags.append({
+                            "severity": "MEDIUM",
+                            "code": "UNMUTATED_REVENUE_PATTA",
+                            "description": f"Administrative revenue record lists landholder as '{disc.revenue_value}' whereas registered deed indicates presumptive interest in '{disc.registered_value}'.",
+                            "legal_implication": (
+                                "Under Supreme Court doctrine (Sawarni v. Inder Kaur, 1996; Bhimabai, 2019), mutation entries "
+                                "do not confer legal title, but an unmutated conveyance creates fiscal ambiguity and exposure to rival revenue claims."
+                            ),
+                        })
+
+                elif disc.discrepancy_category == "BOUNDARY_DRIFT":
+                    if not any(d.code == "BOUNDARY_DRIFT_DETECTED" for d in deductions):
+                        has_significant_discrepancies = True
+                        deductions.append(
+                            RiskDeduction(
+                                category="RECONCILIATION",
+                                code="BOUNDARY_DRIFT_DETECTED",
+                                severity="MEDIUM",
+                                points=10,
+                                description="Boundary landmark shifts detected across successive deeds in title chain.",
+                                source_reference=str(disc.id),
+                            )
+                        )
+                    if not any(rf.get("code") == "BOUNDARY_DRIFT_DETECTED" for rf in red_flags):
+                        red_flags.append({
+                            "severity": "MEDIUM",
+                            "code": "BOUNDARY_DRIFT_DETECTED",
+                            "description": "Boundary drift detected across successive instruments in title chain.",
+                            "legal_implication": disc.legal_implication,
+                        })
+
+                elif disc.discrepancy_category == "SURVEY_NUMBER_DISPARITY":
+                    if not any(d.code == "SURVEY_NUMBER_DISPARITY" for d in deductions):
+                        has_significant_discrepancies = True
+                        deductions.append(
+                            RiskDeduction(
+                                category="RECONCILIATION",
+                                code="SURVEY_NUMBER_DISPARITY",
+                                severity="HIGH",
+                                points=15,
+                                description=f"Deed refers to unmapped survey number '{disc.registered_value}' not in master parcel records.",
+                                source_reference=str(disc.id),
+                            )
+                        )
+                    if not any(rf.get("code") == "SURVEY_NUMBER_DISPARITY" for rf in red_flags):
+                        red_flags.append({
+                            "severity": "HIGH",
+                            "code": "SURVEY_NUMBER_DISPARITY",
+                            "description": f"Deed references unmapped survey/subdivision identifier '{disc.registered_value}'.",
+                            "legal_implication": disc.legal_implication,
+                        })
 
         # ----------------------------------------------------------------------
-        # 5. Compute Title Integrity Index (0–100)
+        # 5. Compute Title Integrity Index (0–100) & Enforce Subordination to Defect Evidence
         # ----------------------------------------------------------------------
         total_deduction_points = sum(d.points for d in deductions)
-        title_integrity_index = max(0, min(100, 100 - total_deduction_points))
+        raw_score = max(0, min(100, 100 - total_deduction_points))
+        title_integrity_index = raw_score
+
+        # Rule: Missing core evidence and critical conflicts cannot be masked by a high numerical score.
+        # Cap score below the institutional critical threshold (max 49) when core evidence is absent or conflicted.
+        if has_insufficient_evidence:
+            title_integrity_index = min(title_integrity_index, 49)
+        elif has_unresolved_conflicts:
+            title_integrity_index = min(title_integrity_index, 49)
 
         # ----------------------------------------------------------------------
         # 6. Assign Evidence-Based Analytical Classification (Strict Precedence)
         # ----------------------------------------------------------------------
         if has_insufficient_evidence:
             classification = self.CLASS_INSUFFICIENT_EVIDENCE
+            conflict_suffix = " Critical rival or antedated transfer conflicts were also identified in available records." if has_unresolved_conflicts else ""
             notes = (
                 "Classification: INSUFFICIENT_EVIDENCE. The repository lacks core evidentiary records "
                 "(such as primary registered title deeds of acquisition or certified Encumbrance Certificates) "
                 "necessary to conduct a substantive title search across the examination window."
+                + conflict_suffix
             )
         elif has_unresolved_conflicts:
             classification = self.CLASS_UNRESOLVED_CONFLICTS
@@ -478,12 +525,12 @@ class TitleRiskEvaluator:
                 "exceeding 100% alienated share, chronological inversions, or active disputed relationships) "
                 "were detected, representing competing or inconsistent title chains requiring judicial adjudication."
             )
-        elif has_significant_discrepancies:
+        elif has_significant_discrepancies or title_integrity_index < 70:
             classification = self.CLASS_SIGNIFICANT_DISCREPANCIES
             notes = (
                 "Classification: SIGNIFICANT_DOCUMENTARY_DISCREPANCIES. Material documentary variances "
                 "(such as unreleased active mortgages, substantial extent disparities exceeding 10%, "
-                "or unmapped survey numbers) were identified between registered deeds and official records."
+                "unmapped survey numbers, or cumulative documentary variances) were identified between registered deeds and official records."
             )
         elif has_potential_issues or red_flags or title_integrity_index < 90:
             classification = self.CLASS_POTENTIAL_ISSUES

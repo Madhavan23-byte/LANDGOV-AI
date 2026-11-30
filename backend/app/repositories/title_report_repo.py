@@ -105,14 +105,19 @@ class TitleReportRepository(BaseRepository[TitleExaminationReport]):
         result = await self.session.execute(stmt)
         return result.scalars().first()
 
-    async def generate_reference_number(self) -> str:
+    async def generate_reference_number(self, attempt: int = 0) -> str:
         """
         Generate a unique, sequential audit reference number: TSR-YYYY-MM-XXXXX.
         Counts existing reports in current month to format a clean 5-digit sequence,
-        appending short random hex if duplicate collision arises.
+        appending short random hex if duplicate collision arises or on retry attempt.
         """
         now = datetime.datetime.now(datetime.timezone.utc)
         prefix = f"TSR-{now.year}-{now.month:02d}-"
+
+        # If on retry attempt, directly append randomized entropy to avoid repeated collisions
+        if attempt > 0:
+            entropy = uuid.uuid4().hex[:5].upper()
+            return f"{prefix}{entropy}"
 
         # Count existing reports for this year and month
         stmt = select(func.count(TitleExaminationReport.id)).where(
@@ -127,7 +132,6 @@ class TitleReportRepository(BaseRepository[TitleExaminationReport]):
         # Double check uniqueness in case of concurrent creations
         exists = await self.get_by_reference_no(candidate_ref)
         if exists:
-            # Fallback with randomized entropy
             entropy = uuid.uuid4().hex[:5].upper()
             candidate_ref = f"{prefix}{entropy}"
 

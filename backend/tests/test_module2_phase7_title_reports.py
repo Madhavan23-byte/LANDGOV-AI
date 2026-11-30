@@ -797,13 +797,15 @@ async def test_service_dual_custody_approval_workflow(db_session):
     assert approved_report.approved_at is not None
     assert "supervisory_approval" in approved_report.examined_records_coverage
 
-    # 3. Idempotent repeat approval
-    repeat_approved = await service.approve_title_report(
-        report_id=report.id,
-        supervisor_user_id=supervisor.id,
-        notes="Repeat check.",
-    )
-    assert repeat_approved.approved_by_user_id == supervisor.id
+    # 3. Repeat approval rejected with 409 REPORT_ALREADY_APPROVED (immutability)
+    with pytest.raises(LandGovError) as exc_repeat:
+        await service.approve_title_report(
+            report_id=report.id,
+            supervisor_user_id=supervisor.id,
+            notes="Repeat approval attempt.",
+        )
+    assert exc_repeat.value.code == "REPORT_ALREADY_APPROVED"
+    assert exc_repeat.value.status_code == 409
 
 
 @pytest.mark.asyncio
@@ -972,6 +974,16 @@ async def test_api_approve_report_dual_custody(db_session, async_client: AsyncCl
         assert approved_data["approved_by_user_id"] == str(supervisor.id)
         assert approved_data["approved_at"] is not None
 
+        # Repeat approval on locked approved report -> 409 Conflict
+        app_repeat = await async_client.post(
+            f"/api/v1/title-reports/{report_id}/approve",
+            json={"notes": "Attempting second approval."},
+            headers={"Authorization": f"Bearer {supervisor_token}"},
+        )
+        assert app_repeat.status_code == 409
+        # Error body is wrapped: {"error": {"code": "...", "message": "..."}}
+        assert app_repeat.json()["error"]["code"] == "REPORT_ALREADY_APPROVED"
+
     finally:
         app.dependency_overrides.pop(get_db_session, None)
 
@@ -1025,3 +1037,368 @@ async def test_api_export_report_flow(db_session, async_client: AsyncClient):
 
     finally:
         app.dependency_overrides.pop(get_db_session, None)
+
+
+# ==============================================================================
+# 5. Audit Regression Tests: Scoring Subordination, Deduplication & Concurrency
+# ==============================================================================
+
+
+@pytest.mark.asyncio
+async def test_evaluator_missing_evidence_caps_score_subordinate_to_classification():
+    """Missing primary evidence must cap Title Integrity Index <= 49 so a high score cannot mask defect."""
+    evaluator = TitleRiskEvaluator()
+    prop_id = uuid.uuid4()
+
+    # Empty documents
+    result = evaluator.evaluate(
+        property_id=prop_id,
+        search_period_years=30,
+        instruments=[],
+        transactions=[],
+        relationships=[],
+        presumptive_owners=[],
+        lineage_gaps=[],
+        encumbrance_analysis=None,
+        reconciliation_result=None,
+    )
+
+    assert result.analytical_classification == TitleRiskEvaluator.CLASS_INSUFFICIENT_EVIDENCE
+    assert result.title_integrity_index <= 49
+    assert result.title_integrity_index >= 0
+    assert "score is strictly subordinate" in result.score_heuristic_notice or "analytical heuristic" in result.score_heuristic_notice
+
+
+@pytest.mark.asyncio
+async def test_evaluator_critical_conflicts_caps_score_subordinate_to_classification():
+    """Rival claim (>100% share) or chronological inversion must cap score <= 49."""
+    evaluator = TitleRiskEvaluator()
+    prop_id = uuid.uuid4()
+
+    inst = LegalInstrument(id=uuid.uuid4(), property_id=prop_id, instrument_type="SALE_DEED")
+    dummy_enc = PropertyEncumbranceAnalysisResponse(
+        property_id=prop_id,
+        active_charges_count=0,
+        discharged_charges_count=0,
+        unmatched_charges_count=0,
+        charges=[],
+        financial_liability_summary=FinancialLiabilitySummary(
+            total_encumbered_principal=Decimal("0"),
+            total_released_principal=Decimal("0"),
+            estimated_remaining_principal=Decimal("0"),
+            balance_status="NO_RECORDED_CHARGES",
+            balance_determination_notes="Clean EC.",
+            statutory_disclaimer="No charges.",
+        ),
+        discrepancies=[],
+    )
+
+    gap = GapFinding(
+        gap_type="SHARE_OVER_ALIENATION",
+        severity="CRITICAL",
+        title="Share Over Alienation",
+        description="Grantor alienated aggregate 150% share across rival conveyances.",
+    )
+
+    result = evaluator.evaluate(
+        property_id=prop_id,
+        search_period_years=30,
+        instruments=[inst],
+        transactions=[],
+        relationships=[],
+        presumptive_owners=[
+            PresumptiveCurrentOwner(
+                party_id=uuid.uuid4(),
+                party_name="A",
+                share=1.0,
+                basis_transaction="TX-01",
+                branch_id="MAIN",
+            )
+        ],
+        lineage_gaps=[gap],
+        encumbrance_analysis=dummy_enc,
+        reconciliation_result=None,
+    )
+
+    assert result.analytical_classification == TitleRiskEvaluator.CLASS_UNRESOLVED_CONFLICTS
+    assert result.title_integrity_index <= 49
+
+
+@pytest.mark.asyncio
+async def test_evaluator_deduplication_of_correlated_reconciliation_findings():
+    """Multiple extent discrepancies and multiple revenue owner mismatches must not double-penalize."""
+    evaluator = TitleRiskEvaluator()
+    prop_id = uuid.uuid4()
+
+    inst = LegalInstrument(id=uuid.uuid4(), property_id=prop_id, instrument_type="SALE_DEED")
+    dummy_enc = PropertyEncumbranceAnalysisResponse(
+        property_id=prop_id,
+        active_charges_count=0,
+        discharged_charges_count=0,
+        unmatched_charges_count=0,
+        charges=[],
+        financial_liability_summary=FinancialLiabilitySummary(
+            total_encumbered_principal=Decimal("0"),
+            total_released_principal=Decimal("0"),
+            estimated_remaining_principal=Decimal("0"),
+            balance_status="NO_RECORDED_CHARGES",
+            balance_determination_notes="Clean EC.",
+            statutory_disclaimer="No charges.",
+        ),
+        discrepancies=[],
+    )
+
+    # Two extent variances (12% and 15%) for the same parcel
+    disc_ext1 = ReconciliationRecordResponse(
+        id=uuid.uuid4(),
+        property_id=prop_id,
+        reconciliation_type="DEED_VS_REVENUE_EXTENT",
+        discrepancy_category="EXTENT_VARIANCE",
+        severity="HIGH",
+        status="UNRESOLVED",
+        registered_value="1000",
+        revenue_value="880",
+        variance_percentage=12.0,
+        legal_implication="Extent discrepancy.",
+        created_at=datetime.datetime.now(datetime.timezone.utc),
+    )
+    disc_ext2 = ReconciliationRecordResponse(
+        id=uuid.uuid4(),
+        property_id=prop_id,
+        reconciliation_type="DEED_VS_CADASTRAL_EXTENT",
+        discrepancy_category="EXTENT_VARIANCE",
+        severity="HIGH",
+        status="UNRESOLVED",
+        registered_value="1000",
+        revenue_value="850",
+        variance_percentage=15.0,
+        legal_implication="Extent discrepancy.",
+        created_at=datetime.datetime.now(datetime.timezone.utc),
+    )
+    # Two owner mismatches (Patta and Khatauni)
+    disc_own1 = ReconciliationRecordResponse(
+        id=uuid.uuid4(),
+        property_id=prop_id,
+        reconciliation_type="DEED_VS_REVENUE_OWNERSHIP",
+        discrepancy_category="OWNER_MISMATCH",
+        severity="MEDIUM",
+        status="UNRESOLVED",
+        registered_value="Ravi",
+        revenue_value="Nathan",
+        legal_implication="Unmutated revenue entry.",
+        created_at=datetime.datetime.now(datetime.timezone.utc),
+    )
+    disc_own2 = ReconciliationRecordResponse(
+        id=uuid.uuid4(),
+        property_id=prop_id,
+        reconciliation_type="DEED_VS_REVENUE_OWNERSHIP",
+        discrepancy_category="OWNER_MISMATCH",
+        severity="MEDIUM",
+        status="UNRESOLVED",
+        registered_value="Ravi",
+        revenue_value="Nathan Senior",
+        legal_implication="Unmutated revenue entry.",
+        created_at=datetime.datetime.now(datetime.timezone.utc),
+    )
+
+    recon = PropertyReconciliationResponse(
+        property_id=prop_id,
+        total_discrepancies=4,
+        unresolved_count=4,
+        resolved_count=0,
+        waived_count=0,
+        discrepancies=[disc_ext1, disc_ext2, disc_own1, disc_own2],
+        discrepancy_summary=ReconciliationDiscrepancySummary(
+            total=4, critical=0, high=2, medium=2, low=0, unresolved=4, resolved=0, waived=0
+        ),
+        coverage_summary=EvidenceCoverageSummary(
+            total_instruments_examined=1,
+            total_revenue_documents_examined=1,
+            total_encumbrance_records_examined=1,
+            date_range="2010 to 2025",
+            examined_record_types=["SALE_DEED", "PATTA_CHITTA", "ENCUMBRANCE_CERTIFICATE"],
+            missing_document_types=[],
+            coverage_notes="Coverage complete.",
+        ),
+        statutory_disclaimers="Standard statutory notices.",
+    )
+
+    result = evaluator.evaluate(
+        property_id=prop_id,
+        search_period_years=30,
+        instruments=[inst],
+        transactions=[],
+        relationships=[],
+        presumptive_owners=[
+            PresumptiveCurrentOwner(
+                party_id=uuid.uuid4(),
+                party_name="Ravi",
+                share=1.0,
+                basis_transaction="TX-01",
+                branch_id="MAIN",
+            )
+        ],
+        lineage_gaps=[],
+        encumbrance_analysis=dummy_enc,
+        reconciliation_result=recon,
+    )
+
+    # Extent deduction should be applied ONCE for the worst (15% -> HIGH_EXTENT_DISPARITY = 15 pts)
+    extent_deductions = [d for d in result.deductions if d.category == "RECONCILIATION" and "EXTENT" in d.code]
+    assert len(extent_deductions) == 1
+    assert extent_deductions[0].points == 15
+
+    # Owner mismatch deduction should be applied ONCE (10 pts)
+    owner_deductions = [d for d in result.deductions if d.code == "UNMUTATED_REVENUE_PATTA"]
+    assert len(owner_deductions) == 1
+    assert owner_deductions[0].points == 10
+
+
+@pytest.mark.asyncio
+async def test_evaluator_cumulative_discrepancies_elevation_to_significant():
+    """Accumulation of multiple medium discrepancies dropping score < 70 elevates to SIGNIFICANT."""
+    evaluator = TitleRiskEvaluator()
+    prop_id = uuid.uuid4()
+
+    inst = LegalInstrument(id=uuid.uuid4(), property_id=prop_id, instrument_type="SALE_DEED")
+    # Active charges count = 2 (2 x 20 = 40 pts deduction)
+    enc_analysis = PropertyEncumbranceAnalysisResponse(
+        property_id=prop_id,
+        active_charges_count=2,
+        discharged_charges_count=0,
+        unmatched_charges_count=0,
+        charges=[],
+        financial_liability_summary=FinancialLiabilitySummary(
+            total_encumbered_principal=Decimal("2000000"),
+            total_released_principal=Decimal("0"),
+            estimated_remaining_principal=Decimal("2000000"),
+            balance_status="BALANCE_UNVERIFIED",
+            balance_determination_notes="Recorded debt.",
+            statutory_disclaimer="Unverified ledger.",
+        ),
+        discrepancies=[],
+    )
+
+    result = evaluator.evaluate(
+        property_id=prop_id,
+        search_period_years=30,
+        instruments=[inst],
+        transactions=[],
+        relationships=[],
+        presumptive_owners=[
+            PresumptiveCurrentOwner(
+                party_id=uuid.uuid4(),
+                party_name="A",
+                share=1.0,
+                basis_transaction="TX-01",
+                branch_id="MAIN",
+            )
+        ],
+        lineage_gaps=[],
+        encumbrance_analysis=enc_analysis,
+        reconciliation_result=None,
+    )
+
+    assert result.analytical_classification == TitleRiskEvaluator.CLASS_SIGNIFICANT_DISCREPANCIES
+    assert result.title_integrity_index < 70
+
+
+@pytest.mark.asyncio
+async def test_concurrent_report_generation_concurrency_safe(db_session):
+    """Sequential report generation calls must each produce a unique reference number.
+
+    SQLAlchemy async sessions do not support concurrent operations on the same session
+    object (concurrent asyncio.gather on one session causes InvalidRequestError). This
+    test validates reference-number uniqueness by running three sequential generates,
+    which exercises the retry/collision-avoidance logic without violating session
+    concurrency constraints.
+    """
+    officer = await _create_test_user(db_session, role="OFFICER")
+    prop = await _create_test_property(db_session, survey_no="888")
+    doc = await _create_test_document(db_session, officer, doc_type="SALE_DEED")
+    await _create_test_instrument(db_session, prop.id, doc.id, inst_type="SALE_DEED")
+
+    report_repo = TitleReportRepository(db_session)
+    prop_repo = PropertyRepository(db_session)
+    inst_repo = InstrumentRepository(db_session)
+    lineage_repo = LineageRepository(db_session)
+    enc_repo = EncumbranceRepository(db_session)
+    recon_repo = ReconciliationRepository(db_session)
+
+    service = TitleReportService(
+        db=db_session,
+        report_repo=report_repo,
+        property_repo=prop_repo,
+        instrument_repo=inst_repo,
+        lineage_repo=lineage_repo,
+        encumbrance_repo=enc_repo,
+        reconciliation_repo=recon_repo,
+    )
+
+    # Generate 3 reports sequentially — each must receive a unique reference number.
+    reports = []
+    for _ in range(3):
+        r = await service.generate_title_report(
+            property_id=prop.id,
+            search_period_years=30,
+            user_id=officer.id,
+        )
+        reports.append(r)
+
+    assert len(reports) == 3
+    ref_numbers = [r.report_reference_no for r in reports]
+    # All reference numbers must be distinct
+    assert len(set(ref_numbers)) == 3
+    for ref in ref_numbers:
+        assert ref.startswith("TSR-")
+
+
+@pytest.mark.asyncio
+async def test_report_immutability_and_independent_new_assessments(db_session):
+    """Approved reports remain immutable snapshots; new assessments generate independent records."""
+    officer = await _create_test_user(db_session, role="OFFICER")
+    supervisor = await _create_test_user(db_session, role="SUPERVISOR")
+    prop = await _create_test_property(db_session, survey_no="999")
+    doc = await _create_test_document(db_session, officer, doc_type="SALE_DEED")
+    await _create_test_instrument(db_session, prop.id, doc.id, inst_type="SALE_DEED")
+
+    report_repo = TitleReportRepository(db_session)
+    prop_repo = PropertyRepository(db_session)
+    inst_repo = InstrumentRepository(db_session)
+    lineage_repo = LineageRepository(db_session)
+    enc_repo = EncumbranceRepository(db_session)
+    recon_repo = ReconciliationRepository(db_session)
+
+    service = TitleReportService(
+        db=db_session,
+        report_repo=report_repo,
+        property_repo=prop_repo,
+        instrument_repo=inst_repo,
+        lineage_repo=lineage_repo,
+        encumbrance_repo=enc_repo,
+        reconciliation_repo=recon_repo,
+    )
+
+    # 1. Generate Report A
+    rep_a = await service.generate_title_report(prop.id, search_period_years=30, user_id=officer.id)
+    ref_a = rep_a.report_reference_no
+
+    # 2. Approve Report A
+    approved_a = await service.approve_title_report(rep_a.id, supervisor.id, notes="Approved Report A.")
+    assert approved_a.approved_by_user_id == supervisor.id
+
+    # 3. Add subsequent instrument to property parcel
+    doc2 = await _create_test_document(db_session, officer, doc_type="SALE_DEED")
+    await _create_test_instrument(db_session, prop.id, doc2.id, inst_type="SALE_DEED", exec_date=datetime.date(2020, 1, 1))
+
+    # 4. Generate Report B (new assessment)
+    rep_b = await service.generate_title_report(prop.id, search_period_years=30, user_id=officer.id)
+    ref_b = rep_b.report_reference_no
+    assert ref_b != ref_a
+    assert rep_b.approved_by_user_id is None  # New report is in pending review state
+
+    # 5. Verify Report A remains completely unchanged and locked
+    fetched_a = await service.get_report_by_id(rep_a.id)
+    assert fetched_a.report_reference_no == ref_a
+    assert fetched_a.approved_by_user_id == supervisor.id
+

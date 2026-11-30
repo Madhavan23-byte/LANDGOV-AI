@@ -50,25 +50,30 @@ logger = logging.getLogger(__name__)
 STATUTORY_DISCLAIMERS_TEMPLATE = (
     "STATUTORY LEGAL NOTICES AND NON-GUARANTEE OF TITLE DISCLAIMER:\n"
     "1. Non-Guarantee of Title (Presumptive Deed Registration System): Under the Indian Registration Act 1908 "
-    "(Sections 17 and 49), document registration records the transaction and creates a public notice, but does "
+    "(Sections 17 and 49), document registration records the transaction and creates public constructive notice, but does "
     "not confer a State guarantee of indefeasible title (distinction from the Torrens title system). This Title "
     "Examination Report represents an analytical assessment derived strictly from digitized records provided for "
     "examination and does not constitute a legal certification or judicial guarantee of clear title.\n"
     "2. Revenue Register Entries (Fiscal Nature): In accordance with settled Supreme Court precedents "
     "(Sawarni v. Inder Kaur (1996) 6 SCC 223; Bhimabai Mahadeo Kambekar v. Arthur Import & Export Co. (2019) 3 SCC 191; "
-    "Jitendra Singh v. State of Madhya Pradesh 2021 SCC OnLine SC 802), mutation entries in revenue registers "
+    "Jitendra Singh v. State of Madhya Pradesh 2021 SCC OnLine SC 802), mutation entries in administrative revenue registers "
     "(such as Patta, Chitta, Khatauni, Jamabandi, or Pahani) are maintained exclusively for fiscal and land revenue "
     "assessment purposes and do not create, extinguish, or judicially certify title to immovable property.\n"
-    "3. Transfer of Property Act Requirements: Under Suraj Lamp & Industries Pvt. Ltd. v. State of Haryana "
+    "3. Transfer of Property Act Conveyance Requirements: Under Suraj Lamp & Industries Pvt. Ltd. v. State of Haryana "
     "(2012) 1 SCC 656, immovable property can only be legally transferred by a registered conveyance deed. "
-    "General Power of Attorney (GPA), Agreement to Sell (ATS), or testamentary instruments do not convey title.\n"
-    "4. Evidentiary Presumption for Ancient Documents: The evidentiary presumption for 30-year-old documents under "
+    "General Power of Attorney (GPA), Agreement to Sell (ATS), customary Power of Attorney sales, or testamentary instruments "
+    "do not convey proprietary title and cannot substitute for registered deeds.\n"
+    "4. Evidentiary Presumption & Transitional Law: The evidentiary presumption for 30-year-old documents under "
     "Section 92 of the Bharatiya Sakshya Adhiniyam 2023 (or former Section 90 of the Indian Evidence Act 1872) is a "
-    "rebuttable rule of judicial evidence concerning document execution and custody; it does not mandate a universal "
-    "substantive title-search period nor establish conclusive title ownership.\n"
+    "rebuttable rule of judicial evidence concerning document execution and proper custody. Under BSA Section 170(2), "
+    "former IEA provisions are preserved strictly for proceedings pending immediately prior to 1 July 2024, whereas "
+    "proceedings initiated thereafter are governed by the BSA 2023. This statutory evidentiary presumption is distinct "
+    "from institutional title-search practices (e.g. 30-year bank search guidelines), which are non-statutory diligence "
+    "conventions and do not mandate a universal substantive title-search period nor establish conclusive title ownership.\n"
     "5. Limitation Act & Adverse Possession: Under Article 65 of the Limitation Act 1963, suits for possession based on "
-    "proprietary title are subject to a 12-year limitation period running from the date possession becomes adverse. Physical "
-    "site occupancy, actual possession, and quiet enjoyment must be independently verified via on-site physical inspection."
+    "proprietary title are subject to a 12-year limitation period running from the date defendant possession becomes adverse. "
+    "Mere elapsed time alone does not establish adverse possession or invalidate title. Actual site occupancy, physical possession, "
+    "and quiet enjoyment cannot be established from registered deeds alone and must be verified via on-site physical inspection."
 )
 
 EXAMINATION_LIMITATIONS_TEMPLATE = (
@@ -246,6 +251,7 @@ class TitleReportService:
                 f"CONFIGURABLE_INSTITUTIONAL_SEARCH_PRACTICE ({search_period_years}-year window; "
                 "institutional standards e.g. SBI/NHB; non-statutory presumption)"
             ),
+            "score_heuristic_notice": eval_result.score_heuristic_notice,
             "evaluation_notes": eval_result.evaluation_notes,
         }
 
@@ -343,32 +349,52 @@ class TitleReportService:
                 "discrepancy_categories": list({d.discrepancy_category for d in reconciliation_result.discrepancies}),
             }
 
-        # 12. Generate unique reference number (TSR-YYYY-MM-XXXXX)
-        ref_no = await self._report_repo.generate_reference_number()
+        # 12. Persist TitleExaminationReport with concurrency collision protection
+        created_report: Optional[TitleExaminationReport] = None
+        for attempt in range(5):
+            ref_no = await self._report_repo.generate_reference_number(attempt=attempt)
+            report = TitleExaminationReport(
+                id=uuid.uuid4(),
+                property_id=property_id,
+                report_reference_no=ref_no,
+                search_period_years=search_period_years,
+                search_start_date=start_date,
+                search_end_date=today,
+                analytical_classification=eval_result.analytical_classification,
+                title_integrity_index=eval_result.title_integrity_index,
+                examined_records_coverage=coverage_data,
+                examination_limitations=EXAMINATION_LIMITATIONS_TEMPLATE,
+                red_flags=eval_result.red_flags,
+                current_presumptive_owners=presumptive_owners_data,
+                active_encumbrances_summary=encumbrance_summary_data,
+                reconciliation_summary=reconciliation_summary_data,
+                statutory_disclaimers=STATUTORY_DISCLAIMERS_TEMPLATE,
+                prepared_by_user_id=user_id,
+                approved_by_user_id=None,
+                approved_at=None,
+            )
+            try:
+                async with self.db.begin_nested():
+                    self.db.add(report)
+                    await self.db.flush()
+                created_report = report
+                break
+            except Exception as exc:
+                if "report_reference_no" in str(exc) or "unique constraint" in str(exc).lower():
+                    logger.warning(
+                        "Collision on reference number %s (attempt %d). Retrying with entropy...",
+                        ref_no,
+                        attempt,
+                    )
+                    continue
+                raise
 
-        # 13. Persist TitleExaminationReport
-        report = TitleExaminationReport(
-            id=uuid.uuid4(),
-            property_id=property_id,
-            report_reference_no=ref_no,
-            search_period_years=search_period_years,
-            search_start_date=start_date,
-            search_end_date=today,
-            analytical_classification=eval_result.analytical_classification,
-            title_integrity_index=eval_result.title_integrity_index,
-            examined_records_coverage=coverage_data,
-            examination_limitations=EXAMINATION_LIMITATIONS_TEMPLATE,
-            red_flags=eval_result.red_flags,
-            current_presumptive_owners=presumptive_owners_data,
-            active_encumbrances_summary=encumbrance_summary_data,
-            reconciliation_summary=reconciliation_summary_data,
-            statutory_disclaimers=STATUTORY_DISCLAIMERS_TEMPLATE,
-            prepared_by_user_id=user_id,
-            approved_by_user_id=None,
-            approved_at=None,
-        )
-
-        created_report = await self._report_repo.create_report(report)
+        if created_report is None:
+            raise LandGovError(
+                code="REPORT_GENERATION_FAILED",
+                message="Failed to generate unique Title Examination Report reference sequence after retries.",
+                status_code=500,
+            )
         return created_report
 
     async def get_report_by_id(self, report_id: uuid.UUID) -> TitleExaminationReport:
@@ -417,10 +443,13 @@ class TitleReportService:
                 status_code=403,
             )
 
-        # Check if already approved
+        # Check if already approved (immutability enforcement)
         if report.approved_by_user_id is not None:
-            # Idempotently return or update notes
-            return report
+            raise LandGovError(
+                code="REPORT_ALREADY_APPROVED",
+                message=f"Title Examination Report {report.report_reference_no} has already been approved and is legally locked against modification.",
+                status_code=409,
+            )
 
         report.approved_by_user_id = supervisor_user_id
         report.approved_at = datetime.datetime.now(datetime.timezone.utc)
@@ -457,6 +486,10 @@ class TitleReportService:
                 "search_end_date": report.search_end_date.isoformat(),
                 "analytical_classification": report.analytical_classification,
                 "title_integrity_index": report.title_integrity_index,
+                "score_methodology_notice": report.examined_records_coverage.get(
+                    "score_heuristic_notice",
+                    "Institutional rule-based analytical heuristic (scale 0-100); not a legal title guarantee.",
+                ),
                 "examined_records_coverage": report.examined_records_coverage,
                 "examination_limitations": report.examination_limitations,
                 "red_flags": report.red_flags,
@@ -501,6 +534,11 @@ class TitleReportService:
         lines.append("")
         lines.append(f"- **Analytical Classification:** `{report.analytical_classification}`")
         lines.append(f"- **Title Integrity Index:** **{report.title_integrity_index} / 100**")
+        heuristic_notice = report.examined_records_coverage.get(
+            "score_heuristic_notice",
+            "Institutional rule-based analytical heuristic (scale 0-100); not a legal title guarantee.",
+        )
+        lines.append(f"- **Heuristic Notice:** *{heuristic_notice}*")
         eval_notes = report.examined_records_coverage.get("evaluation_notes", "No specific analytical notes recorded.")
         lines.append(f"- **Assessment Rationale:** {eval_notes}")
         lines.append("")

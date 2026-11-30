@@ -116,6 +116,14 @@ class TitleExaminationReportResponse(BaseModel):
         le=100,
         description="Heuristic index from 0 (critical defects) to 100 (no material issues in examined records)",
     )
+    score_methodology_notice: str = Field(
+        default=(
+            "The Title Integrity Index is an institutional rule-based analytical heuristic (scale 0-100) "
+            "intended solely for internal documentary triage. It does NOT represent a legal probability "
+            "of defect, an actuarial/statistical risk measure, or a judicial certificate of title."
+        ),
+        description="Explicit heuristic classification of the Title Integrity Index",
+    )
     examined_records_coverage: Dict[str, Any] = Field(
         ...,
         description="Metadata on counts, dates, record categories, and missing document types",
