@@ -79,7 +79,7 @@ def _make_title_report_service(db: AsyncSession) -> TitleReportService:
 async def generate_title_report(
     payload: TitleReportGenerateRequest,
     current_user=Depends(
-        require_role("OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN", "REVIEWER")
+        require_role("OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN")
     ),
     db: AsyncSession = Depends(get_db_session),
 ) -> TitleExaminationReportResponse:

@@ -80,7 +80,7 @@ async def execute_cross_verification(
     property_id: uuid.UUID,
     payload: Optional[ReconciliationCrossVerifyRequest] = None,
     current_user=Depends(
-        require_role("REVIEWER", "OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN")
+        require_role("OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN")
     ),
     db: AsyncSession = Depends(get_db_session),
 ) -> PropertyReconciliationResponse:
@@ -146,7 +146,7 @@ async def resolve_discrepancy(
     discrepancy_id: uuid.UUID,
     payload: ReconciliationResolveRequest,
     current_user=Depends(
-        require_role("REVIEWER", "OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN")
+        require_role("OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN")
     ),
     db: AsyncSession = Depends(get_db_session),
 ) -> ReconciliationResolveResponse:

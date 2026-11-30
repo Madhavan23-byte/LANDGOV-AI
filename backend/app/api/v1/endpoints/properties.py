@@ -18,6 +18,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.api.deps import get_property_repository, get_property_resolution_service, require_role
+from app.core.exceptions import EntityNotFoundError
 from app.models.user import User
 from app.repositories.property_repo import PropertyRepository
 from app.schemas.module2.property import (
@@ -179,10 +180,7 @@ async def get_property(
     """Retrieve complete parcel details including attached historical aliases."""
     prop = await repo.get_by_id(property_id)
     if not prop:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Property with ID '{property_id}' not found.",
-        )
+        raise EntityNotFoundError(entity="Property", entity_id=str(property_id))
     return PropertyResponse.model_validate(prop)
 
 
@@ -201,10 +199,7 @@ async def add_property_alias(
     """Attach a historical, resurvey, or Khasra alias identifier to a parcel."""
     prop = await repo.get_by_id(property_id)
     if not prop:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Property with ID '{property_id}' not found.",
-        )
+        raise EntityNotFoundError(entity="Property", entity_id=str(property_id))
 
     try:
         alias = await repo.add_identifier_alias(
@@ -237,9 +232,6 @@ async def get_property_aliases(
     """Retrieve all historical and resurvey aliases linked to a parcel."""
     prop = await repo.get_by_id(property_id)
     if not prop:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Property with ID '{property_id}' not found.",
-        )
+        raise EntityNotFoundError(entity="Property", entity_id=str(property_id))
     aliases = await repo.get_aliases(property_id)
     return [PropertyIdentifierResponse.model_validate(a) for a in aliases]
