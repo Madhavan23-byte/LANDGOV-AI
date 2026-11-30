@@ -22,6 +22,7 @@ from app.api.v1.endpoints import (
     reviews,
     search,
     tags,
+    title_reports,
 )
 
 api_v1_router = APIRouter()
@@ -67,4 +68,7 @@ api_v1_router.include_router(encumbrances.router)
 
 # Module 2 Multi-record reconciliation & cross-verification endpoints: /api/v1/reconciliation
 api_v1_router.include_router(reconciliation.router)
+
+# Module 2 Title examination reports & risk evaluation endpoints: /api/v1/title-reports
+api_v1_router.include_router(title_reports.router)
 

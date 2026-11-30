@@ -56,6 +56,16 @@ from app.schemas.module2.reconciliation import (
     ReconciliationResolveRequest,
     ReconciliationResolveResponse,
 )
+from app.schemas.module2.title_report import (
+    ExaminedRecordsCoverage,
+    PresumptiveOwnerItem,
+    RedFlagItem,
+    TitleExaminationReportResponse,
+    TitleReportApproveRequest,
+    TitleReportExportResponse,
+    TitleReportGenerateRequest,
+    TitleReportListResponse,
+)
 
 __all__ = [
     # Property schemas
@@ -106,4 +116,13 @@ __all__ = [
     "PropertyReconciliationResponse",
     "ReconciliationResolveRequest",
     "ReconciliationResolveResponse",
+    # Title Report schemas
+    "TitleReportGenerateRequest",
+    "TitleReportApproveRequest",
+    "RedFlagItem",
+    "PresumptiveOwnerItem",
+    "ExaminedRecordsCoverage",
+    "TitleExaminationReportResponse",
+    "TitleReportListResponse",
+    "TitleReportExportResponse",
 ]
