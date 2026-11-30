@@ -6,8 +6,11 @@ import { UserRole } from '../../types/api';
 
 const roleBadgeColors: Record<UserRole, string> = {
   ADMIN: 'bg-purple-100 text-purple-800 border-purple-300',
+  SUPERVISOR: 'bg-indigo-100 text-indigo-800 border-indigo-300',
   REVENUE_OFFICER: 'bg-blue-100 text-blue-800 border-blue-300',
+  OFFICER: 'bg-sky-100 text-sky-800 border-sky-300',
   REVIEWER: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+  VIEWER: 'bg-slate-100 text-slate-700 border-slate-300',
   AUDITOR: 'bg-amber-100 text-amber-800 border-amber-300',
 };
 

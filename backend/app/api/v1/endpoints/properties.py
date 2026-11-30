@@ -15,10 +15,11 @@ References:
 import uuid
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from app.api.audit_helper import record_module2_audit_event
 from app.api.deps import get_property_repository, get_property_resolution_service, require_role
 from app.core.exceptions import EntityNotFoundError, LandGovError
 from app.models.document import Document
@@ -51,6 +52,7 @@ WRITE_ROLES = ("OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN")
 )
 async def register_property(
     request: PropertyCreateRequest,
+    http_request: Request,
     current_user: User = Depends(require_role(*WRITE_ROLES)),
     service: PropertyResolutionService = Depends(get_property_resolution_service),
 ) -> PropertyResponse:
@@ -74,6 +76,21 @@ async def register_property(
             current_land_use=request.current_land_use,
             parent_property_id=request.parent_property_id,
         )
+        if is_new:
+            await record_module2_audit_event(
+                service.repo.session,
+                action="PROPERTY_REGISTERED",
+                target_entity="properties",
+                target_entity_id=property_obj.id,
+                actor_user_id=current_user.id,
+                http_request=http_request,
+                payload_after={
+                    "normalized_parcel_id": property_obj.normalized_parcel_id,
+                    "state_code": property_obj.state_code,
+                    "survey_number": property_obj.survey_number,
+                    "subdivision_number": property_obj.subdivision_number,
+                },
+            )
         return PropertyResponse.model_validate(property_obj)
     except ValueError as exc:
         raise LandGovError(
@@ -206,6 +223,7 @@ async def get_property(
 async def add_property_alias(
     property_id: uuid.UUID,
     request: PropertyIdentifierCreateRequest,
+    http_request: Request,
     current_user: User = Depends(require_role(*WRITE_ROLES)),
     repo: PropertyRepository = Depends(get_property_repository),
 ) -> PropertyIdentifierResponse:
@@ -242,6 +260,20 @@ async def add_property_alias(
             effective_to_year=request.effective_to_year,
             source_document_id=request.source_document_id,
             notes=request.notes,
+        )
+        await record_module2_audit_event(
+            repo.session,
+            action="PROPERTY_ALIAS_ADDED",
+            target_entity="property_identifiers",
+            target_entity_id=alias.id,
+            actor_user_id=current_user.id,
+            http_request=http_request,
+            payload_after={
+                "property_id": str(property_id),
+                "identifier_type": alias.identifier_type,
+                "identifier_value": alias.identifier_value,
+                "notes": request.notes,
+            },
         )
         return PropertyIdentifierResponse.model_validate(alias)
     except (IntegrityError, SQLAlchemyError, ValueError) as exc:

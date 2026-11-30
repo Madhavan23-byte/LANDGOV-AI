@@ -20,9 +20,10 @@ import uuid
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.audit_helper import record_module2_audit_event
 from app.api.deps import (
     get_db_session,
     require_role,
@@ -95,6 +96,7 @@ async def synthesize_lineage(
     proceeding_source: Optional[str] = Query(None, description="Source/forum of proceeding (e.g. eCourts, District Court)"),
     proceeding_case_number: Optional[str] = Query(None, description="Court case or proceeding identification number"),
     reviewer_decision: Optional[str] = Query(None, description="Reviewer decision or classification rationale"),
+    http_request: Request = None,  # type: ignore[assignment]
     current_user=Depends(
         require_role("REVIEWER", "OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN")
     ),
@@ -118,6 +120,20 @@ async def synthesize_lineage(
         guideline_context=guideline_context,
         proceeding_disposal_date=proceeding_disposal_date,
         proceeding_evidence=proceeding_evidence,
+    )
+    await record_module2_audit_event(
+        db,
+        action="LINEAGE_SYNTHESIZED",
+        target_entity="properties",
+        target_entity_id=property_id,
+        actor_user_id=current_user.id,
+        http_request=http_request,
+        payload_after={
+            "search_window_years": result.search_window_years,
+            "relationships_synthesized": result.relationships_synthesized,
+            "status": result.status,
+            "cycles_detected": result.cycles_detected,
+        },
     )
     return LineageSynthesizeResponse(
         property_id=result.property_id,
@@ -233,12 +249,22 @@ async def get_lineage_graph(
 async def adjudicate_relationship(
     property_id: uuid.UUID,
     payload: RelationshipAdjudicateRequest,
+    http_request: Request,
     current_user=Depends(
         require_role("REVIEWER", "OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN")
     ),
     db: AsyncSession = Depends(get_db_session),
 ) -> RelationshipAdjudicateResponse:
     """Adjudicate a lineage relationship hypothesis (adjudication action)."""
+    prior_rel = await LineageRepository(session=db).get_relationship_by_id(payload.relationship_id)
+    payload_before = (
+        {
+            "hypothesis_status": prior_rel.hypothesis_status,
+            "interpretation_branch_id": prior_rel.interpretation_branch_id,
+        }
+        if prior_rel and prior_rel.property_id == property_id
+        else None
+    )
     service = _make_lineage_service(db)
     updated_rel = await service.adjudicate_relationship(
         property_id=property_id,
@@ -247,6 +273,21 @@ async def adjudicate_relationship(
         reviewer_notes=payload.reviewer_notes,
         reviewer_user_id=current_user.id,
         interpretation_branch_id=payload.interpretation_branch_id,
+    )
+    await record_module2_audit_event(
+        db,
+        action="LINEAGE_RELATIONSHIP_ADJUDICATED",
+        target_entity="lineage_relationships",
+        target_entity_id=updated_rel.id,
+        actor_user_id=current_user.id,
+        http_request=http_request,
+        payload_before=payload_before,
+        payload_after={
+            "property_id": str(property_id),
+            "hypothesis_status": updated_rel.hypothesis_status,
+            "interpretation_branch_id": updated_rel.interpretation_branch_id,
+            "reviewer_notes": updated_rel.reviewer_notes,
+        },
     )
     return RelationshipAdjudicateResponse(
         relationship=LineageRelationshipResponse.model_validate(updated_rel),

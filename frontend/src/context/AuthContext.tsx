@@ -48,6 +48,24 @@ export const INSTITUTIONAL_USERS: User[] = [
     department: 'Statutory Vigilance & Audit Bureau',
     is_active: true,
   },
+  {
+    id: '55555555-5555-5555-5555-555555555555',
+    username: 'supervisor',
+    email: 'supervisor@landgov.internal',
+    full_name: 'Dr. P. Subramanian (Supervisory Legal Officer)',
+    role: 'SUPERVISOR',
+    department: 'State Title Oversight Directorate',
+    is_active: true,
+  },
+  {
+    id: '66666666-6666-6666-6666-666666666666',
+    username: 'viewer',
+    email: 'viewer@landgov.internal',
+    full_name: 'S. Deepika (Read-Only Records Viewer)',
+    role: 'VIEWER',
+    department: 'Public Inspection Cell',
+    is_active: true,
+  },
 ];
 
 interface AuthContextType {
@@ -58,6 +76,11 @@ interface AuthContextType {
   canReview: boolean;
   canManageTags: boolean;
   isAuditor: boolean;
+  canManageProperties: boolean;
+  canEditLineageAndEncumbrance: boolean;
+  canResolveReconciliation: boolean;
+  canGenerateReport: boolean;
+  canApproveReport: boolean;
 }
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -92,6 +115,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const canManageTags = role === 'ADMIN' || role === 'REVENUE_OFFICER' || role === 'REVIEWER';
   const isAuditor = role === 'AUDITOR';
 
+  // Module 2 RBAC UI affordances (backend remains strictly authoritative)
+  const canManageProperties =
+    role === 'ADMIN' || role === 'SUPERVISOR' || role === 'REVENUE_OFFICER' || role === 'OFFICER';
+  const canEditLineageAndEncumbrance =
+    role === 'ADMIN' ||
+    role === 'SUPERVISOR' ||
+    role === 'REVENUE_OFFICER' ||
+    role === 'OFFICER' ||
+    role === 'REVIEWER';
+  const canResolveReconciliation =
+    role === 'ADMIN' || role === 'SUPERVISOR' || role === 'REVENUE_OFFICER' || role === 'OFFICER';
+  const canGenerateReport =
+    role === 'ADMIN' || role === 'SUPERVISOR' || role === 'REVENUE_OFFICER' || role === 'OFFICER';
+  const canApproveReport = role === 'ADMIN' || role === 'SUPERVISOR';
+
   return (
     <AuthContext.Provider
       value={{
@@ -102,6 +140,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         canReview,
         canManageTags,
         isAuditor,
+        canManageProperties,
+        canEditLineageAndEncumbrance,
+        canResolveReconciliation,
+        canGenerateReport,
+        canApproveReport,
       }}
     >
       {children}

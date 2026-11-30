@@ -23,9 +23,10 @@ References:
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.audit_helper import record_module2_audit_event
 from app.api.deps import (
     get_db_session,
     require_role,
@@ -78,6 +79,7 @@ def _make_reconciliation_service(db: AsyncSession) -> ReconciliationService:
 )
 async def execute_cross_verification(
     property_id: uuid.UUID,
+    http_request: Request,
     payload: Optional[ReconciliationCrossVerifyRequest] = None,
     current_user=Depends(
         require_role("OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN")
@@ -87,7 +89,20 @@ async def execute_cross_verification(
     """Execute multi-record cross-verification for a property (write operation)."""
     service = _make_reconciliation_service(db)
     req = payload or ReconciliationCrossVerifyRequest()
-    return await service.cross_verify_property(property_id=property_id, request=req)
+    result = await service.cross_verify_property(property_id=property_id, request=req)
+    await record_module2_audit_event(
+        db,
+        action="RECONCILIATION_EXECUTED",
+        target_entity="properties",
+        target_entity_id=property_id,
+        actor_user_id=current_user.id,
+        http_request=http_request,
+        payload_after={
+            "total_discrepancies": result.total_discrepancies,
+            "unresolved_count": result.unresolved_count,
+        },
+    )
+    return result
 
 
 @router.get(
@@ -145,15 +160,36 @@ async def get_discrepancy_by_id(
 async def resolve_discrepancy(
     discrepancy_id: uuid.UUID,
     payload: ReconciliationResolveRequest,
+    http_request: Request,
     current_user=Depends(
         require_role("OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN")
     ),
     db: AsyncSession = Depends(get_db_session),
 ) -> ReconciliationResolveResponse:
     """Resolve, explain, or waive discrepancy with mandatory rationale (write operation)."""
+    prior_rec = await ReconciliationRepository(session=db).get_by_id(discrepancy_id)
+    payload_before = (
+        {"status": prior_rec.status, "explanation": prior_rec.explanation}
+        if prior_rec
+        else None
+    )
     service = _make_reconciliation_service(db)
-    return await service.resolve_discrepancy(
+    result = await service.resolve_discrepancy(
         discrepancy_id=discrepancy_id,
         request=payload,
         reviewer_user_id=current_user.id,
     )
+    await record_module2_audit_event(
+        db,
+        action="DISCREPANCY_RESOLVED",
+        target_entity="reconciliation_records",
+        target_entity_id=discrepancy_id,
+        actor_user_id=current_user.id,
+        http_request=http_request,
+        payload_before=payload_before,
+        payload_after={
+            "status": result.record.status,
+            "explanation": result.record.explanation,
+        },
+    )
+    return result

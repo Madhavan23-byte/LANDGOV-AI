@@ -22,8 +22,9 @@ References:
 import uuid
 from typing import List
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 
+from app.api.audit_helper import record_module2_audit_event
 from app.api.deps import (
     get_db_session,
     require_role,
@@ -85,6 +86,7 @@ def _make_ingestion_service(db: AsyncSession) -> InstrumentIngestionService:
 )
 async def link_instrument(
     request: InstrumentLinkRequest,
+    http_request: Request,
     current_user=Depends(
         require_role("REVIEWER", "OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN")
     ),
@@ -96,6 +98,27 @@ async def link_instrument(
         request=request,
         actor_user_id=current_user.id,
     )
+
+    if result.is_new:
+        await record_module2_audit_event(
+            db,
+            action="INSTRUMENT_LINKED",
+            target_entity="legal_instruments",
+            target_entity_id=result.instrument.id,
+            actor_user_id=current_user.id,
+            http_request=http_request,
+            payload_after={
+                "property_id": str(result.instrument.property_id) if result.instrument.property_id else None,
+                "document_id": str(result.instrument.document_id),
+                "instrument_type": result.instrument.instrument_type,
+                "document_number": result.instrument.document_number,
+                "sro_name": result.instrument.sro_name,
+                "party_count": len(result.instrument.parties or []),
+                "synthesized_transaction_id": str(result.synthesized_transaction_id)
+                if result.synthesized_transaction_id
+                else None,
+            },
+        )
 
     return InstrumentIngestionResponse(
         instrument=InstrumentResponse.model_validate(result.instrument),

@@ -11,6 +11,7 @@ import { ReviewQueueView } from './components/review/ReviewQueueView';
 import { ReviewWorkflowView } from './components/review/ReviewWorkflowView';
 import { SearchView } from './components/search/SearchView';
 import { TagsView } from './components/tags/TagsView';
+import { TitleIntelligenceWorkspace } from './components/title-intelligence/TitleIntelligenceWorkspace';
 
 export const AppContent: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
@@ -106,6 +107,8 @@ export const AppContent: React.FC = () => {
             />
           ) : activeTab === 'tags' ? (
             <TagsView onFilterByTag={handleFilterByTag} />
+          ) : activeTab === 'title-intelligence' ? (
+            <TitleIntelligenceWorkspace />
           ) : null}
         </main>
       </div>

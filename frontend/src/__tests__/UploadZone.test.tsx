@@ -20,6 +20,11 @@ describe('UploadZone Component', () => {
           canReview: true,
           canManageTags: true,
           isAuditor: false,
+          canManageProperties: true,
+          canEditLineageAndEncumbrance: true,
+          canResolveReconciliation: true,
+          canGenerateReport: true,
+          canApproveReport: true,
         }}
       >
         <UploadZone onUploadSuccess={mockSuccess} />
@@ -43,6 +48,11 @@ describe('UploadZone Component', () => {
           canReview: false,
           canManageTags: false,
           isAuditor: true,
+          canManageProperties: false,
+          canEditLineageAndEncumbrance: false,
+          canResolveReconciliation: false,
+          canGenerateReport: false,
+          canApproveReport: false,
         }}
       >
         <UploadZone onUploadSuccess={mockSuccess} />

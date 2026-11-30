@@ -7,9 +7,10 @@ import {
   Search,
   Tag,
   BookOpen,
+  Scale,
 } from 'lucide-react';
 
-export type ActiveTab = 'dashboard' | 'upload' | 'documents' | 'review' | 'search' | 'tags';
+export type ActiveTab = 'dashboard' | 'upload' | 'documents' | 'review' | 'search' | 'tags' | 'title-intelligence';
 
 interface SidebarProps {
   activeTab: ActiveTab;
@@ -57,6 +58,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'tags' as ActiveTab,
       label: 'Tags & Collections',
       icon: Tag,
+      badge: null,
+    },
+    {
+      id: 'title-intelligence' as ActiveTab,
+      label: 'Title Intelligence',
+      icon: Scale,
       badge: null,
     },
   ];

@@ -97,6 +97,11 @@ describe('ReviewWorkflowView Component', () => {
           canReview: true,
           canManageTags: true,
           isAuditor: false,
+          canManageProperties: false,
+          canEditLineageAndEncumbrance: true,
+          canResolveReconciliation: false,
+          canGenerateReport: false,
+          canApproveReport: false,
         }}
       >
         <ReviewWorkflowView

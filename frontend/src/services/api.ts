@@ -7,20 +7,37 @@
  */
 
 import {
+  CorrelateDischargeResponse,
   Document,
   DocumentPage,
   DocumentReviewStatusResponse,
   DocumentTagsResponse,
   DocumentVersionResponse,
+  EncumbranceRecord,
   ExtractedField,
+  InstrumentListResponse,
   IntegrityCheckResponse,
+  LegalInstrument,
+  LineageGapFinding,
+  LineageGraphResponse,
+  LineageSynthesizeResponse,
   OCRResult,
+  Property,
+  PropertyCreatePayload,
+  PropertyEncumbranceAnalysisResponse,
+  PropertyListResponse,
+  PropertyReconciliationResponse,
+  RelationshipAdjudicateResponse,
+  ReconciliationResolveResponse,
   ReviewDecision,
   ReviewQueueResponse,
   ReviewRecord,
   SearchResponse,
   SearchSuggestionsResponse,
   SystemTagsResponse,
+  TitleExaminationReport,
+  TitleReportExportResponse,
+  TitleReportListResponse,
   TokenResponse,
   User,
   VerifiedField,
@@ -373,6 +390,268 @@ class ApiClient {
 
   async getSystemTags(): Promise<SystemTagsResponse> {
     const res = await fetch(`${API_BASE}/tags`, {
+      headers: this.getHeaders(),
+    });
+    return this.handleResponse(res);
+  }
+
+  // --- Module 2: Property Parcel Endpoints ---
+  async listProperties(params: {
+    state_code?: string;
+    district?: string;
+    village?: string;
+    survey_no?: string;
+    skip?: number;
+    limit?: number;
+  } = {}): Promise<PropertyListResponse> {
+    const q = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') {
+        q.set(k, v.toString());
+      }
+    });
+    const res = await fetch(`${API_BASE}/properties/?${q.toString()}`, {
+      headers: this.getHeaders(),
+    });
+    return this.handleResponse(res);
+  }
+
+  async getProperty(propertyId: string): Promise<Property> {
+    const res = await fetch(`${API_BASE}/properties/${propertyId}`, {
+      headers: this.getHeaders(),
+    });
+    return this.handleResponse(res);
+  }
+
+  async registerProperty(payload: PropertyCreatePayload): Promise<Property> {
+    const res = await fetch(`${API_BASE}/properties/`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    return this.handleResponse(res);
+  }
+
+  // --- Module 2: Legal Instrument Endpoints ---
+  async listInstrumentsByProperty(
+    propertyId: string,
+    skip = 0,
+    limit = 50
+  ): Promise<InstrumentListResponse> {
+    const q = new URLSearchParams({
+      property_id: propertyId,
+      skip: skip.toString(),
+      limit: limit.toString(),
+    });
+    const res = await fetch(`${API_BASE}/instruments/?${q.toString()}`, {
+      headers: this.getHeaders(),
+    });
+    return this.handleResponse(res);
+  }
+
+  async getInstrument(instrumentId: string): Promise<LegalInstrument> {
+    const res = await fetch(`${API_BASE}/instruments/${instrumentId}`, {
+      headers: this.getHeaders(),
+    });
+    return this.handleResponse(res);
+  }
+
+  // --- Module 2: Lineage Engine Endpoints ---
+  async synthesizeLineage(
+    propertyId: string,
+    searchWindowYears = 30
+  ): Promise<LineageSynthesizeResponse> {
+    const q = new URLSearchParams({
+      search_window_years: searchWindowYears.toString(),
+    });
+    const res = await fetch(`${API_BASE}/lineage/${propertyId}/synthesize?${q.toString()}`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+    });
+    return this.handleResponse(res);
+  }
+
+  async getLineageGraph(
+    propertyId: string,
+    branchId = 'ALL',
+    includeRejected = false,
+    searchWindowYears = 30
+  ): Promise<LineageGraphResponse> {
+    const q = new URLSearchParams({
+      branch_id: branchId,
+      include_rejected: includeRejected.toString(),
+      search_window_years: searchWindowYears.toString(),
+    });
+    const res = await fetch(`${API_BASE}/lineage/${propertyId}?${q.toString()}`, {
+      headers: this.getHeaders(),
+    });
+    return this.handleResponse(res);
+  }
+
+  async getLineageGaps(
+    propertyId: string,
+    searchWindowYears = 30
+  ): Promise<LineageGapFinding[]> {
+    const q = new URLSearchParams({
+      search_window_years: searchWindowYears.toString(),
+    });
+    const res = await fetch(`${API_BASE}/lineage/${propertyId}/gaps?${q.toString()}`, {
+      headers: this.getHeaders(),
+    });
+    return this.handleResponse(res);
+  }
+
+  async adjudicateLineageRelationship(
+    propertyId: string,
+    payload: {
+      relationship_id: string;
+      decision: string;
+      interpretation_branch_id?: string | null;
+      reviewer_notes: string;
+    }
+  ): Promise<RelationshipAdjudicateResponse> {
+    const res = await fetch(`${API_BASE}/lineage/${propertyId}/adjudicate-relationship`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    return this.handleResponse(res);
+  }
+
+  // --- Module 2: Encumbrance Endpoints ---
+  async getEncumbranceAnalysis(propertyId: string): Promise<PropertyEncumbranceAnalysisResponse> {
+    const res = await fetch(`${API_BASE}/encumbrances/${propertyId}`, {
+      headers: this.getHeaders(),
+    });
+    return this.handleResponse(res);
+  }
+
+  async correlateDischarge(
+    chargeId: string,
+    payload: {
+      discharge_transaction_id: string;
+      discharge_date?: string | null;
+      released_amount?: number | null;
+      release_property_id?: string | null;
+      is_full_discharge?: boolean;
+      notes?: string | null;
+    }
+  ): Promise<CorrelateDischargeResponse> {
+    const res = await fetch(`${API_BASE}/encumbrances/${chargeId}/correlate-discharge`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    return this.handleResponse(res);
+  }
+
+  async adjudicateEncumbrance(
+    chargeId: string,
+    payload: {
+      decision: string;
+      reviewer_notes: string;
+      remaining_amount_override?: number | null;
+    }
+  ): Promise<EncumbranceRecord> {
+    const res = await fetch(`${API_BASE}/encumbrances/${chargeId}/adjudicate`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    return this.handleResponse(res);
+  }
+
+  // --- Module 2: Reconciliation Endpoints ---
+  async executeCrossVerification(
+    propertyId: string,
+    searchWindowYears = 30
+  ): Promise<PropertyReconciliationResponse> {
+    const res = await fetch(`${API_BASE}/reconciliation/${propertyId}/cross-verify`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+      body: JSON.stringify({ search_window_years: searchWindowYears }),
+    });
+    return this.handleResponse(res);
+  }
+
+  async getPropertyReconciliation(
+    propertyId: string,
+    statusFilter?: string
+  ): Promise<PropertyReconciliationResponse> {
+    const q = new URLSearchParams();
+    if (statusFilter && statusFilter !== 'ALL') {
+      q.set('status', statusFilter);
+    }
+    const query = q.toString() ? `?${q.toString()}` : '';
+    const res = await fetch(`${API_BASE}/reconciliation/${propertyId}${query}`, {
+      headers: this.getHeaders(),
+    });
+    return this.handleResponse(res);
+  }
+
+  async resolveDiscrepancy(
+    discrepancyId: string,
+    payload: {
+      status: 'RESOLVED' | 'EXPLAINED' | 'WAIVED';
+      explanation: string;
+    }
+  ): Promise<ReconciliationResolveResponse> {
+    const res = await fetch(`${API_BASE}/reconciliation/${discrepancyId}/resolve`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    return this.handleResponse(res);
+  }
+
+  // --- Module 2: Title Examination Report Endpoints ---
+  async generateTitleReport(payload: {
+    property_id: string;
+    search_period_years?: number;
+    include_disputed?: boolean;
+    extent_variance_threshold?: number;
+  }): Promise<TitleExaminationReport> {
+    const res = await fetch(`${API_BASE}/title-reports/generate`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    return this.handleResponse(res);
+  }
+
+  async getTitleReportsByProperty(
+    propertyId: string,
+    limit = 50,
+    offset = 0
+  ): Promise<TitleReportListResponse> {
+    const q = new URLSearchParams({
+      limit: limit.toString(),
+      offset: offset.toString(),
+    });
+    const res = await fetch(`${API_BASE}/title-reports/property/${propertyId}?${q.toString()}`, {
+      headers: this.getHeaders(),
+    });
+    return this.handleResponse(res);
+  }
+
+  async approveTitleReport(
+    reportId: string,
+    notes: string
+  ): Promise<TitleExaminationReport> {
+    const res = await fetch(`${API_BASE}/title-reports/${reportId}/approve`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+      body: JSON.stringify({ notes }),
+    });
+    return this.handleResponse(res);
+  }
+
+  async exportTitleReport(
+    reportId: string,
+    format: 'MARKDOWN' | 'TEXT' | 'JSON' = 'MARKDOWN'
+  ): Promise<TitleReportExportResponse> {
+    const q = new URLSearchParams({ format });
+    const res = await fetch(`${API_BASE}/title-reports/${reportId}/export?${q.toString()}`, {
       headers: this.getHeaders(),
     });
     return this.handleResponse(res);

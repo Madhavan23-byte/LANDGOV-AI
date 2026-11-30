@@ -20,9 +20,10 @@ References:
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.audit_helper import record_module2_audit_event
 from app.api.deps import (
     get_db_session,
     require_role,
@@ -78,6 +79,7 @@ def _make_title_report_service(db: AsyncSession) -> TitleReportService:
 )
 async def generate_title_report(
     payload: TitleReportGenerateRequest,
+    http_request: Request,
     current_user=Depends(
         require_role("OFFICER", "REVENUE_OFFICER", "SUPERVISOR", "ADMIN")
     ),
@@ -91,6 +93,20 @@ async def generate_title_report(
         user_id=current_user.id,
         include_disputed=payload.include_disputed,
         extent_variance_threshold=payload.extent_variance_threshold,
+    )
+    await record_module2_audit_event(
+        db,
+        action="TITLE_REPORT_GENERATED",
+        target_entity="title_examination_reports",
+        target_entity_id=report.id,
+        actor_user_id=current_user.id,
+        http_request=http_request,
+        payload_after={
+            "report_reference_no": report.report_reference_no,
+            "property_id": str(report.property_id),
+            "analytical_classification": report.analytical_classification,
+            "title_integrity_index": report.title_integrity_index,
+        },
     )
     return TitleExaminationReportResponse.model_validate(report)
 
@@ -153,6 +169,7 @@ async def get_reports_by_property(
 async def approve_title_report(
     report_id: uuid.UUID,
     payload: TitleReportApproveRequest,
+    http_request: Request,
     current_user=Depends(
         require_role("SUPERVISOR", "ADMIN")
     ),
@@ -164,6 +181,20 @@ async def approve_title_report(
         report_id=report_id,
         supervisor_user_id=current_user.id,
         notes=payload.notes,
+    )
+    await record_module2_audit_event(
+        db,
+        action="TITLE_REPORT_APPROVED",
+        target_entity="title_examination_reports",
+        target_entity_id=updated.id,
+        actor_user_id=current_user.id,
+        http_request=http_request,
+        payload_before={"approved_by_user_id": None},
+        payload_after={
+            "approved_by_user_id": str(current_user.id),
+            "report_reference_no": updated.report_reference_no,
+            "notes": payload.notes.strip(),
+        },
     )
     return TitleExaminationReportResponse.model_validate(updated)
 
