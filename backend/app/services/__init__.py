@@ -1,5 +1,6 @@
 """LandGov AI — Business service layer package."""
 
+from app.services.encumbrance_service import EncumbranceService
 from app.services.processing_service import ProcessingService
 from app.services.review_service import ReviewService
 from app.services.search_service import SearchService
@@ -10,4 +11,5 @@ __all__ = [
     "ReviewService",
     "SearchService",
     "StorageService",
+    "EncumbranceService",
 ]

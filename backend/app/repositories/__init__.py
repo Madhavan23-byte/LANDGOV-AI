@@ -19,6 +19,7 @@ from app.repositories.field_repo import (
     ReviewRecordRepository,
     VerifiedFieldRepository,
 )
+from app.repositories.encumbrance_repo import EncumbranceRepository
 from app.repositories.instrument_repo import InstrumentRepository
 from app.repositories.lineage_repo import LineageRepository
 from app.repositories.property_repo import PropertyRepository
@@ -41,4 +42,5 @@ __all__ = [
     "PropertyRepository",
     "InstrumentRepository",
     "LineageRepository",
+    "EncumbranceRepository",
 ]

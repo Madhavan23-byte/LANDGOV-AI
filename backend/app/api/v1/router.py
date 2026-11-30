@@ -14,6 +14,7 @@ from app.api.v1.endpoints import (
     health,
     instruments,
     lineage,
+    encumbrances,
     ocr,
     processing,
     properties,
@@ -59,4 +60,7 @@ api_v1_router.include_router(instruments.router)
 
 # Module 2 Lineage relationship engine & gap detection endpoints: /api/v1/lineage
 api_v1_router.include_router(lineage.router)
+
+# Module 2 Encumbrance matching and liability analysis endpoints: /api/v1/encumbrances
+api_v1_router.include_router(encumbrances.router)
 

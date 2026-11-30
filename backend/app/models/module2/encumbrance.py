@@ -69,10 +69,10 @@ class EncumbranceRecord(Base):
         Date,
         nullable=False,
     )
-    originating_transaction_id: Mapped[uuid.UUID] = mapped_column(
+    originating_transaction_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         Uuid,
         ForeignKey("recorded_transactions.id", ondelete="RESTRICT"),
-        nullable=False,
+        nullable=True,
     )
     charge_nature: Mapped[str] = mapped_column(
         String(50),
@@ -134,7 +134,7 @@ class EncumbranceRecord(Base):
         "Document",
         lazy="selectin",
     )
-    originating_transaction: Mapped["RecordedTransaction"] = relationship(
+    originating_transaction: Mapped[Optional["RecordedTransaction"]] = relationship(
         "RecordedTransaction",
         foreign_keys=[originating_transaction_id],
         back_populates="originated_encumbrances",

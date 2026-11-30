@@ -2,6 +2,19 @@
 LandGov AI — Module 2 Schemas Package.
 """
 
+from app.schemas.module2.encumbrance import (
+    CorrelateDischargeRequest,
+    CorrelateDischargeResponse,
+    ECEntryIngestRequest,
+    ECLinkRequest,
+    ECLinkResponse,
+    EncumbranceAdjudicateRequest,
+    EncumbranceDiscrepancyFinding,
+    EncumbrancePropertyResponse,
+    EncumbranceRecordResponse,
+    FinancialLiabilitySummary,
+    PropertyEncumbranceAnalysisResponse,
+)
 from app.schemas.module2.instrument import (
     InstrumentIngestionResponse,
     InstrumentLinkRequest,
@@ -63,4 +76,16 @@ __all__ = [
     "LineageGraphResponse",
     "RelationshipAdjudicateRequest",
     "RelationshipAdjudicateResponse",
+    # Encumbrance schemas
+    "ECEntryIngestRequest",
+    "ECLinkRequest",
+    "CorrelateDischargeRequest",
+    "EncumbranceAdjudicateRequest",
+    "EncumbrancePropertyResponse",
+    "EncumbranceRecordResponse",
+    "EncumbranceDiscrepancyFinding",
+    "FinancialLiabilitySummary",
+    "PropertyEncumbranceAnalysisResponse",
+    "ECLinkResponse",
+    "CorrelateDischargeResponse",
 ]
