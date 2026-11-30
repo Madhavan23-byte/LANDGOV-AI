@@ -20,6 +20,7 @@ from app.repositories.field_repo import (
     VerifiedFieldRepository,
 )
 from app.repositories.instrument_repo import InstrumentRepository
+from app.repositories.lineage_repo import LineageRepository
 from app.repositories.property_repo import PropertyRepository
 from app.repositories.user_repo import DocumentSourceRepository, UserRepository
 
@@ -39,4 +40,5 @@ __all__ = [
     "AuditLogRepository",
     "PropertyRepository",
     "InstrumentRepository",
+    "LineageRepository",
 ]

@@ -13,6 +13,15 @@ from app.schemas.module2.instrument import (
     ScheduleCreateRequest,
     ScheduleResponse,
 )
+from app.schemas.module2.lineage import (
+    LineageGraphResponse,
+    LineagePartyNodeResponse,
+    LineageRelationshipResponse,
+    LineageSynthesizeResponse,
+    PresumptiveOwnerResponse,
+    RelationshipAdjudicateRequest,
+    RelationshipAdjudicateResponse,
+)
 from app.schemas.module2.property import (
     CandidateMatchResponse,
     PropertyCreateRequest,
@@ -44,4 +53,12 @@ __all__ = [
     "ScheduleCreateRequest",
     "ScheduleResponse",
     "RecitalReferenceSchema",
+    # Lineage schemas
+    "LineageSynthesizeResponse",
+    "LineagePartyNodeResponse",
+    "LineageRelationshipResponse",
+    "PresumptiveOwnerResponse",
+    "LineageGraphResponse",
+    "RelationshipAdjudicateRequest",
+    "RelationshipAdjudicateResponse",
 ]

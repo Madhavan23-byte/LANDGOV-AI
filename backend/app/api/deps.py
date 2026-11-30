@@ -25,11 +25,16 @@ from app.extraction.service import FieldExtractionService
 from app.models.user import User
 from app.ocr.service import OCRService
 from app.repositories.instrument_repo import InstrumentRepository
+from app.repositories.lineage_repo import LineageRepository
 from app.repositories.property_repo import PropertyRepository
 from app.repositories.user_repo import UserRepository
 from app.services.area_converter import AreaExtentConverter
 from app.services.instrument_classification_service import InstrumentClassificationService
 from app.services.instrument_ingestion_service import InstrumentIngestionService
+from app.services.lineage_engine import LineageRelationshipEngine
+from app.services.lineage_gap_detector import LineageGapDetector
+from app.services.lineage_graph import LineageGraphBuilder
+from app.services.lineage_service import LineageService
 from app.services.pii_masking import PiiMaskingService
 from app.services.processing_service import ProcessingService
 from app.services.property_resolution_service import PropertyResolutionService
@@ -237,4 +242,38 @@ async def get_instrument_ingestion_service(
         recital_parser=RecitalClauseParser(),
         area_converter=AreaExtentConverter(),
     )
+
+
+async def get_lineage_repository(
+    db: AsyncSession = Depends(get_db_session),
+) -> LineageRepository:
+    """Provide initialized lineage repository."""
+    return LineageRepository(session=db)
+
+
+async def get_lineage_service(
+    db: AsyncSession = Depends(get_db_session),
+) -> LineageService:
+    """Provide initialized lineage engine and adjudication service."""
+    property_repo = PropertyRepository(session=db)
+    instrument_repo = InstrumentRepository(session=db)
+    lineage_repo = LineageRepository(session=db)
+    gap_detector = LineageGapDetector()
+    graph_builder = LineageGraphBuilder()
+    engine = LineageRelationshipEngine(
+        property_repo=property_repo,
+        instrument_repo=instrument_repo,
+        lineage_repo=lineage_repo,
+        gap_detector=gap_detector,
+    )
+    return LineageService(
+        db=db,
+        property_repo=property_repo,
+        instrument_repo=instrument_repo,
+        lineage_repo=lineage_repo,
+        engine=engine,
+        graph_builder=graph_builder,
+        gap_detector=gap_detector,
+    )
+
 

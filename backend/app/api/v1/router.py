@@ -13,6 +13,7 @@ from app.api.v1.endpoints import (
     fields,
     health,
     instruments,
+    lineage,
     ocr,
     processing,
     properties,
@@ -55,4 +56,7 @@ api_v1_router.include_router(properties.router)
 
 # Module 2 Legal instrument ingestion and query endpoints: /api/v1/instruments
 api_v1_router.include_router(instruments.router)
+
+# Module 2 Lineage relationship engine & gap detection endpoints: /api/v1/lineage
+api_v1_router.include_router(lineage.router)
 
