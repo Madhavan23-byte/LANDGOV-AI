@@ -49,20 +49,24 @@ export const ReconciliationWorkbench: React.FC<ReconciliationWorkbenchProps> = (
     try {
       const resp = await api.getPropertyReconciliation(propertyId, statusFilter);
       setData(resp);
-      if (resp.discrepancies.length > 0 && !selectedRecord) {
-        setSelectedRecord(resp.discrepancies[0]);
-      }
+      setSelectedRecord((prev) => {
+        if (prev) {
+          const refreshed = resp.discrepancies.find((d) => d.id === prev.id);
+          if (refreshed) return refreshed;
+        }
+        return resp.discrepancies.length > 0 ? resp.discrepancies[0] : null;
+      });
     } catch (err: any) {
       setError(err.message || 'Failed to load reconciliation workbench.');
     } finally {
       setLoading(false);
     }
-  }, [propertyId, statusFilter, selectedRecord]);
+  }, [propertyId, statusFilter]);
 
   useEffect(() => {
     setSelectedRecord(null);
     loadReconciliation();
-  }, [propertyId, statusFilter]);
+  }, [propertyId, statusFilter, loadReconciliation]);
 
   const handleRunCrossVerify = async () => {
     setVerifying(true);

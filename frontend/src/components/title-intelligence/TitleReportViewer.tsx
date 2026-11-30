@@ -66,6 +66,7 @@ export const TitleReportViewer: React.FC<TitleReportViewerProps> = ({ propertyId
     setGenerating(true);
     setError(null);
     setStatusMessage(null);
+    setExportPreview(null);
     try {
       const created = await api.generateTitleReport({
         property_id: propertyId,

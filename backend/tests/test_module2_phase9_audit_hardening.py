@@ -67,7 +67,7 @@ def _auth_header(
     return {
         "Authorization": f"Bearer {token}",
         "User-Agent": user_agent,
-        "X-Forwarded-For": "203.0.113.45, 10.0.0.5",
+        "X-Forwarded-For": "203.0.113.45",
     }
 
 
@@ -88,12 +88,17 @@ async def _create_document(db: AsyncSession, user: User, doc_type: str = "SALE_D
 
 
 def test_extract_client_ip_sanitizes_non_ip_and_forwarded_headers():
-    """Verify PostgreSQL INET-safe IP extraction for X-Forwarded-For and testclient."""
+    """Verify PostgreSQL INET-safe IP extraction with trusted-proxy X-Forwarded-For validation."""
     req_forwarded = SimpleNamespace(
         headers={"X-Forwarded-For": "198.51.100.12, 10.0.0.1"},
-        client=SimpleNamespace(host="testclient"),
+        client=SimpleNamespace(host="127.0.0.1"),
     )
-    assert extract_client_ip(req_forwarded) == "198.51.100.12"
+    assert (
+        extract_client_ip(
+            req_forwarded, trusted_proxy_cidrs=["127.0.0.1/32", "10.0.0.0/8"]
+        )
+        == "198.51.100.12"
+    )
 
     req_testclient = SimpleNamespace(
         headers={},

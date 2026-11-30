@@ -19,6 +19,7 @@ from sqlalchemy import (
     Index,
     String,
     Uuid,
+    event,
     func,
 )
 from sqlalchemy.dialects import postgresql
@@ -89,4 +90,13 @@ class AuditLog(Base):
         Index("idx_audit_logs_actor", "actor_user_id"),
         Index("idx_audit_logs_target", "target_entity", "target_entity_id"),
         Index("idx_audit_logs_created_at", "created_at"),
+    )
+
+
+@event.listens_for(AuditLog, "before_update")
+@event.listens_for(AuditLog, "before_delete")
+def _prevent_audit_log_mutation(mapper, connection, target) -> None:
+    """Enforce append-only immutability on persisted AuditLog records at ORM level."""
+    raise PermissionError(
+        "AuditLog records are append-only and immutable; application updates or deletes are prohibited."
     )

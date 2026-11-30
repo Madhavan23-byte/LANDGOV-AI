@@ -10,6 +10,7 @@ References:
 """
 
 from functools import lru_cache
+import ipaddress
 from typing import List, Optional
 
 from pydantic import field_validator, model_validator
@@ -73,6 +74,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
     ALLOW_INSECURE_TEST_FALLBACK: bool = True
     CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://localhost:5173"]
+    TRUSTED_PROXY_CIDRS: List[str] = ["127.0.0.1/32", "::1/128"]
 
     # Login Rate Limiting
     LOGIN_RATE_LIMIT_ENABLED: bool = True
@@ -114,6 +116,15 @@ class Settings(BaseSettings):
         if v < 1 or v > 500:
             raise ValueError(f"MAX_UPLOAD_SIZE_MB must be between 1 and 500, got {v}")
         return v
+
+    @field_validator("TRUSTED_PROXY_CIDRS")
+    @classmethod
+    def validate_trusted_proxy_cidrs(cls, v: List[str]) -> List[str]:
+        validated: List[str] = []
+        for entry in v:
+            net = ipaddress.ip_network(entry.strip(), strict=False)
+            validated.append(str(net))
+        return validated
 
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":

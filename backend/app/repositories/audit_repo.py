@@ -50,6 +50,18 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         await self.session.flush()
         return entry
 
+    async def delete(self, entity: AuditLog) -> None:
+        """Reject application-level deletion of immutable audit logs."""
+        raise PermissionError(
+            "AuditLog records are append-only and immutable; deletion is prohibited."
+        )
+
+    async def update(self, *args: Any, **kwargs: Any) -> None:
+        """Reject application-level mutation of immutable audit logs."""
+        raise PermissionError(
+            "AuditLog records are append-only and immutable; updates are prohibited."
+        )
+
     async def get_by_target(
         self, target_entity: str, target_entity_id: uuid.UUID
     ) -> List[AuditLog]:

@@ -54,20 +54,24 @@ export const EncumbranceTimelineView: React.FC<EncumbranceTimelineViewProps> = (
     try {
       const data = await api.getEncumbranceAnalysis(propertyId);
       setAnalysis(data);
-      if (data.charges.length > 0 && !selectedCharge) {
-        setSelectedCharge(data.charges[0]);
-      }
+      setSelectedCharge((prev) => {
+        if (prev) {
+          const refreshed = data.charges.find((c) => c.id === prev.id);
+          if (refreshed) return refreshed;
+        }
+        return data.charges.length > 0 ? data.charges[0] : null;
+      });
     } catch (err: any) {
       setError(err.message || 'Failed to load property encumbrance analysis.');
     } finally {
       setLoading(false);
     }
-  }, [propertyId, selectedCharge]);
+  }, [propertyId]);
 
   useEffect(() => {
     setSelectedCharge(null);
     loadAnalysis();
-  }, [propertyId]);
+  }, [propertyId, loadAnalysis]);
 
   const handleCorrelateDischarge = async (e: React.FormEvent) => {
     e.preventDefault();
