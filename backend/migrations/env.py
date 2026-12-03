@@ -11,6 +11,7 @@ References:
 
 import asyncio
 from logging.config import fileConfig
+import os
 from pathlib import Path
 import sys
 
@@ -37,9 +38,17 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
-# Override sqlalchemy.url from application settings (asyncpg URL)
+# Require explicit ALEMBIC_DATABASE_URL (never silently reuse runtime DATABASE_URL)
 settings = get_settings()
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+alembic_database_url = (
+    os.environ.get("ALEMBIC_DATABASE_URL") or settings.ALEMBIC_DATABASE_URL or ""
+).strip()
+if not alembic_database_url:
+    raise RuntimeError(
+        "ALEMBIC_DATABASE_URL must be explicitly set for Alembic migrations; "
+        "refusing to silently fall back to runtime DATABASE_URL."
+    )
+config.set_main_option("sqlalchemy.url", alembic_database_url)
 
 
 def run_migrations_offline() -> None:

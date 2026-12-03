@@ -59,10 +59,15 @@ class Settings(BaseSettings):
     # API Configuration
     API_V1_PREFIX: str = "/api/v1"
 
-    # Database — async PostgreSQL via asyncpg
+    # Database — async PostgreSQL via asyncpg (least-privilege role separation)
     DATABASE_URL: str = (
         "postgresql+asyncpg://postgres:postgres@localhost:5432/landgov_ai"
     )
+    ALEMBIC_DATABASE_URL: Optional[str] = None
+    AUTH_DATABASE_URL: Optional[str] = None
+    PLATFORM_DATABASE_URL: Optional[str] = None
+    MAINTENANCE_DATABASE_URL: Optional[str] = None
+    RUNTIME_DB_ROLE: str = "landgov_app"
     DATABASE_ECHO: bool = False
 
     # Logging
@@ -71,6 +76,16 @@ class Settings(BaseSettings):
     # Security / Auth / CORS
     SECRET_KEY: str = "landgov-ai-super-secret-key-change-in-production-2026"
     JWT_ALGORITHM: str = "HS256"
+    JWT_ISSUER: str = "landgov-ai-auth"
+    JWT_AUDIENCE: str = "landgov-ai-api"
+    JWT_KID: str = "jwt-v1"
+    JWT_CLOCK_SKEW_SECONDS: int = 30
+    MAX_JWT_TTL_SECONDS: int = 14400
+    PLATFORM_ASSERTION_AUDIENCE: str = "landgov-ai-pg-platform"
+    PLATFORM_ASSERTION_KID: str = "plat-v1"
+    PLATFORM_ASSERTION_HMAC_SECRET: Optional[str] = None
+    PLATFORM_ASSERTION_MAX_TTL_SECONDS: int = 60
+    PLATFORM_ASSERTION_CLOCK_SKEW_SECONDS: int = 5
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
     ALLOW_INSECURE_TEST_FALLBACK: bool = True
     CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://localhost:5173"]
